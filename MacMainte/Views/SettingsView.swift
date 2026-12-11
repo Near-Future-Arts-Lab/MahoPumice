@@ -1,0 +1,241 @@
+import AppKit
+import ServiceManagement
+import SwiftUI
+
+struct SettingsView: View {
+    let model: AppModel
+
+    var body: some View {
+        TabView {
+            GeneralSettingsView(model: model)
+                .tabItem { Label("一般", systemImage: "gearshape") }
+            TargetSettingsView(model: model)
+                .tabItem { Label("探す場所と名前", systemImage: "folder") }
+            PermissionSettingsView(model: model)
+                .tabItem { Label("権限", systemImage: "lock.shield") }
+        }
+        .padding()
+        .frame(width: 620, height: 520)
+    }
+}
+
+// MARK: - 一般
+
+private struct GeneralSettingsView: View {
+    let model: AppModel
+    @State private var isConfirmingRemoveAll = false
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("探す間隔", selection: Binding(
+                    get: { model.data.settings.intervalMinutes },
+                    set: { model.setInterval(minutes: $0) }
+                )) {
+                    ForEach(AppSettings.intervalChoices, id: \.self) { minutes in
+                        Text(Self.intervalLabel(minutes)).tag(minutes)
+                    }
+                }
+                Toggle("ログイン時に起動", isOn: Binding(
+                    get: { model.isLoginItemEnabled },
+                    set: { model.setLoginItem(enabled: $0) }
+                ))
+                if model.data.isPaused {
+                    HStack {
+                        Text("自動実行は停止中です")
+                        Spacer()
+                        Button("再開") { Task { await model.resume() } }
+                    }
+                }
+            }
+
+            Section("後始末") {
+                Text("アプリを捨てる前に使います。このアプリが付けた Time Machine と Spotlight の除外を外し、補助プログラムの登録も外して、自動実行を止めます。「既存」の Time Machine 除外はそのまま残します。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("このアプリが付けた除外をすべて外す…", role: .destructive) {
+                    isConfirmingRemoveAll = true
+                }
+                .disabled(model.isScanning)
+            }
+
+            ErrorListView(errors: model.errors)
+        }
+        .formStyle(.grouped)
+        .confirmationDialog("このアプリが付けた除外をすべて外しますか？", isPresented: $isConfirmingRemoveAll) {
+            Button("すべて外す", role: .destructive) {
+                Task { await model.removeAllExclusions() }
+            }
+        } message: {
+            Text("\(model.data.records.count) 件の記録を消し、自動実行を止めます。")
+        }
+    }
+
+    static func intervalLabel(_ minutes: Int) -> String {
+        minutes < 60 ? "\(minutes) 分ごと" : "\(minutes / 60) 時間ごと"
+    }
+}
+
+// MARK: - 探す場所と名前
+
+private struct TargetSettingsView: View {
+    let model: AppModel
+    @State private var newName = ""
+    @State private var nameError: String?
+
+    var body: some View {
+        Form {
+            Section("探す場所") {
+                ForEach(model.data.settings.searchRoots, id: \.self) { root in
+                    HStack {
+                        Text(root.abbreviatedPath)
+                        if model.unreadableRoots.contains(root) {
+                            Text("読めません")
+                                .foregroundStyle(.red)
+                                .help("「権限」タブの案内を見てください")
+                        }
+                        Spacer()
+                        Button("削除") { model.removeSearchRoot(root) }
+                    }
+                }
+                Button("場所を追加…", action: chooseRoots)
+            }
+
+            Section {
+                ForEach(model.data.settings.folderNames, id: \.self) { name in
+                    HStack {
+                        Text(name).monospaced()
+                        Spacer()
+                        Button("削除") { model.removeFolderName(name) }
+                    }
+                }
+                // 「場所を追加…」とそろえて、ボタンを左に置く
+                HStack {
+                    Button("フォルダ名を追加", action: addName)
+                    TextField("フォルダ名", text: $newName, prompt: Text("フォルダ名（例: vendor）"))
+                        .labelsHidden()
+                        .onSubmit(addName)
+                }
+                if let nameError {
+                    Text(nameError).foregroundStyle(.red).font(.caption)
+                }
+            } header: {
+                Text("除外するフォルダ名")
+            } footer: {
+                Text("名前が完全に一致したフォルダを除外し、その中は探しません。名前が . で始まらないものは Spotlight からも外します。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func addName() {
+        nameError = model.addFolderName(newName)
+        if nameError == nil {
+            newName = ""
+        }
+    }
+
+    private func chooseRoots() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = true
+        panel.prompt = "追加"
+        panel.message = "node_modules などを探す場所を選んでください"
+        guard panel.runModal() == .OK else { return }
+        model.addSearchRoots(panel.urls)
+    }
+}
+
+// MARK: - 権限
+
+private struct PermissionSettingsView: View {
+    let model: AppModel
+    @State private var isChecking = false
+    @State private var lastCheckedAt: Date?
+
+    private static let fullDiskAccessURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
+
+    var body: some View {
+        Form {
+            Section("Spotlight の除外（補助プログラム）") {
+                LabeledContent("状態", value: model.spotlightState.summary)
+                spotlightGuidance
+                HStack {
+                    Button("状況をチェック") {
+                        Task {
+                            isChecking = true
+                            // 許可がそろった時点で、次の探索を待たずに反映する
+                            await model.syncSpotlight()
+                            isChecking = false
+                            lastCheckedAt = Date()
+                        }
+                    }
+                    .disabled(isChecking)
+                    // 状態が変わらなくても押したことがわかるよう、チェックした時刻を出す
+                    if isChecking {
+                        ProgressView().controlSize(.small)
+                        Text("チェックしています…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else if let lastCheckedAt {
+                        Text("チェックしました（\(lastCheckedAt.formatted(date: .omitted, time: .standard))）")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            if !model.unreadableRoots.isEmpty {
+                Section("読めなかった探す場所") {
+                    ForEach(model.unreadableRoots, id: \.self) { root in
+                        Text(root.abbreviatedPath)
+                    }
+                    Text("書類・デスクトップ・ダウンロード・iCloud Drive の中は、macOS の許可がないと読めません。フルディスクアクセスで MacMainte を許可してから、アプリを開き直してください。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button("フルディスクアクセスを開く") {
+                        NSWorkspace.shared.open(Self.fullDiskAccessURL)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    @ViewBuilder
+    private var spotlightGuidance: some View {
+        switch model.spotlightState {
+        case .notRegistered:
+            Text("node_modules を Spotlight から外すには、root で動く補助プログラムを登録します。登録すると、システム設定の「ログイン項目」で許可を求められます。")
+                .font(.caption)
+            Button("補助プログラムを登録") {
+                Task { await model.registerHelper() }
+            }
+        case .requiresApproval:
+            Text("システム設定 > 一般 > ログイン項目と機能拡張 の「バックグラウンドでの実行を許可」で MacMainte をオンにしてから、「状況をチェック」を押してください。")
+                .font(.caption)
+            Button("ログイン項目を開く") {
+                SMAppService.openSystemSettingsLoginItems()
+            }
+        case .needsFullDiskAccess:
+            // 補助プログラムのファイル読み取りは、macOS が本体の MacMainte の許可として判定する
+            Text("Spotlight の設定ファイルを読むには、MacMainte へのフルディスクアクセスが要ります（補助プログラムは MacMainte の許可で動きます）。\n1. 「フルディスクアクセスを開く」を押す\n2. 一覧の MacMainte をオンにする（一覧にないときは + で アプリケーション の MacMainte を追加）\n3. 「状況をチェック」を押す")
+                .font(.caption)
+                .textSelection(.enabled)
+            Button("フルディスクアクセスを開く") {
+                NSWorkspace.shared.open(Self.fullDiskAccessURL)
+            }
+        case .active:
+            Text("node_modules などを Spotlight の除外リストに入れています。システム設定から手で入れた除外には触りません。")
+                .font(.caption)
+        case .failed(let message):
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(.red)
+                .textSelection(.enabled)
+        }
+    }
+}

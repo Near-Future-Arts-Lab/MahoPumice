@@ -1,0 +1,75 @@
+name: MacMainte
+options:
+  bundleIdPrefix: com.dtsuka
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+
+packages:
+  MacMainteKit:
+    path: Packages/MacMainteKit
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # 補助プログラムの登録とフルディスクアクセスの許可を保つには、ビルドしても変わらない署名が要るので
+    # Personal Team の Apple Development 証明書で署名する（特別な権限は使わないのでプロファイルは不要）
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: Apple Development
+    DEVELOPMENT_TEAM: GQ7733PKYX
+
+targets:
+  MacMainte:
+    type: application
+    platform: macOS
+    sources:
+      - path: MacMainte
+      # SMAppService.daemon が読む launchd の設定は Contents/Library/LaunchDaemons に置く
+      - path: LaunchDaemons/com.dtsuka.MacMainte.Helper.plist
+        buildPhase:
+          copyFiles:
+            destination: wrapper
+            subpath: Contents/Library/LaunchDaemons
+    dependencies:
+      - package: MacMainteKit
+      - target: MacMainteHelper
+        copy:
+          destination: executables
+    info:
+      path: MacMainte/Info.plist
+      properties:
+        CFBundleDisplayName: MacMainte
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSUIElement: true
+        LSApplicationCategoryType: public.app-category.utilities
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dtsuka.MacMainte
+        PRODUCT_NAME: MacMainte
+
+  MacMainteHelper:
+    type: tool
+    platform: macOS
+    sources:
+      - path: MacMainteHelper
+    dependencies:
+      - package: MacMainteKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dtsuka.MacMainte.Helper
+        PRODUCT_NAME: MacMainteHelper
+        # 署名の識別子をバンドルIDにするため、Info.plist を実行ファイルに埋め込む
+        GENERATE_INFOPLIST_FILE: YES
+        CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        SKIP_INSTALL: YES
+
+schemes:
+  MacMainte:
+    build:
+      targets:
+        MacMainte: all
+    run:
+      config: Debug

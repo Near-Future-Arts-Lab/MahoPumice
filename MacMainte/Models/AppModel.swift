@@ -1,0 +1,277 @@
+import AppKit
+import Foundation
+import MacMainteKit
+import Observation
+import os
+import ServiceManagement
+
+@Observable
+@MainActor
+final class AppModel {
+    private(set) var data: AppData
+    private(set) var isScanning = false
+    /// 存在するのに読めなかった探す場所
+    private(set) var unreadableRoots: [String] = []
+    /// 直近の操作で起きたエラー（画面に出す）
+    private(set) var errors: [String] = []
+    private(set) var spotlightState: SpotlightState = .notRegistered
+    private(set) var isLoginItemEnabled = false
+
+    @ObservationIgnored private let store = StateStore()
+    @ObservationIgnored private let scheduler = ScanScheduler()
+    @ObservationIgnored private let spotlight = SpotlightService()
+    @ObservationIgnored private let homeDirectory = NSHomeDirectory()
+    @ObservationIgnored private let logger = Logger(subsystem: "com.dtsuka.MacMainte", category: "model")
+
+    init() {
+        data = store.load()
+        isLoginItemEnabled = SMAppService.mainApp.status == .enabled
+    }
+
+    // MARK: - 起動と定期実行
+
+    func start() {
+        scheduler.observeWake { [weak self] in
+            guard let self else { return }
+            // スリープ中に予定時刻を過ぎていたら、すぐ探す
+            if !data.isPaused, isOverdue {
+                Task { await self.scanNow() }
+            }
+        }
+        reschedule()
+        Task {
+            await refreshSpotlightState()
+            if !data.isPaused {
+                await scanNow()
+            }
+        }
+    }
+
+    private var isOverdue: Bool {
+        guard let last = data.lastScanAt else { return true }
+        return Date().timeIntervalSince(last) >= TimeInterval(data.settings.intervalMinutes * 60)
+    }
+
+    private func reschedule() {
+        guard !data.isPaused else {
+            scheduler.stop()
+            return
+        }
+        scheduler.start(intervalMinutes: data.settings.intervalMinutes) { [weak self] in
+            await self?.scanNow()
+        }
+    }
+
+    // MARK: - 探索
+
+    func scanNow() async {
+        guard !isScanning else { return }
+        isScanning = true
+        defer { isScanning = false }
+
+        let settings = data.settings
+        let records = data.records
+        let ignored = data.ignored
+        let homeDirectory = homeDirectory
+        let outcome = await Task.detached(priority: .utility) {
+            ScanPipeline.run(settings: settings, records: records, ignored: ignored, homeDirectory: homeDirectory)
+        }.value
+
+        data.records = outcome.records
+        data.ignored = outcome.ignored
+        data.lastScanAt = Date()
+        data.lastScanNewCount = outcome.newCount
+        unreadableRoots = outcome.unreadableRoots
+        errors = outcome.failures
+        persist()
+        await syncSpotlight()
+    }
+
+    // MARK: - 一覧の操作
+
+    /// Time Machine と Spotlight の両方から外し、自動では除外し直さないようにする
+    func unexclude(_ record: ExclusionRecord) async {
+        do {
+            try BackupExclusion.setExcluded(record.path, false)
+        } catch {
+            errors = ["\(record.path) の除外を外せませんでした: \(error.localizedDescription)"]
+            return
+        }
+        data.records.removeAll { $0.path == record.path }
+        // 名前のルールで見つかるものだけ「除外しない」一覧に入れる（手動で足しただけのものは不要）
+        if data.settings.folderNames.contains(record.name), !data.ignored.contains(where: { $0.path == record.path }) {
+            data.ignored.append(IgnoredFolder(path: record.path, ignoredAt: Date()))
+        }
+        errors = []
+        persist()
+        await syncSpotlight()
+    }
+
+    func addManual(_ urls: [URL]) async {
+        var failures: [String] = []
+        for url in urls {
+            let path = url.standardizedFileURL.path
+            do {
+                try BackupExclusion.setExcluded(path, true)
+            } catch {
+                failures.append("\(path): \(error.localizedDescription)")
+                continue
+            }
+            data.ignored.removeAll { $0.path == path }
+            data.records.removeAll { $0.path == path }
+            data.records.append(ExclusionRecord(path: path, kind: .manual, excludedAt: Date()))
+        }
+        data.records.sort { $0.path < $1.path }
+        errors = failures
+        persist()
+        await syncSpotlight()
+    }
+
+    /// 「除外しない」一覧から外して、すぐ除外し直す
+    func restore(_ folder: IgnoredFolder) async {
+        data.ignored.removeAll { $0.path == folder.path }
+        if FileManager.default.fileExists(atPath: folder.path) {
+            do {
+                try BackupExclusion.setExcluded(folder.path, true)
+                data.records.append(ExclusionRecord(path: folder.path, kind: .auto, excludedAt: Date()))
+                data.records.sort { $0.path < $1.path }
+                errors = []
+            } catch {
+                errors = ["\(folder.path) を除外できませんでした: \(error.localizedDescription)"]
+            }
+        }
+        persist()
+        await syncSpotlight()
+    }
+
+    /// アプリを捨てる前の後始末。アプリが付けた除外を外し、補助プログラムの登録も外して、自動実行を止める
+    func removeAllExclusions() async {
+        var failures: [String] = []
+        // 「既存」はアプリより前に付いていた Time Machine の除外なので残す
+        for record in data.records where record.kind != .existing {
+            do {
+                try BackupExclusion.setExcluded(record.path, false)
+            } catch {
+                failures.append("\(record.path): \(error.localizedDescription)")
+            }
+        }
+        if case .active = spotlightState {
+            let state = await spotlight.sync(paths: [])
+            if case .failed(let message) = state {
+                failures.append("Spotlight: \(message)")
+            }
+        }
+        do {
+            try await spotlight.unregister()
+        } catch {
+            // 未登録のときも失敗が返るので、登録されていたときだけ知らせる
+            if spotlightState != .notRegistered {
+                failures.append("補助プログラムの登録解除: \(error.localizedDescription)")
+            }
+        }
+        data.records = []
+        data.isPaused = true
+        errors = failures
+        persist()
+        reschedule()
+        await refreshSpotlightState()
+    }
+
+    func resume() async {
+        data.isPaused = false
+        persist()
+        reschedule()
+        await scanNow()
+    }
+
+    // MARK: - 設定
+
+    func addSearchRoots(_ urls: [URL]) {
+        for url in urls {
+            let path = url.standardizedFileURL.path
+            if !data.settings.searchRoots.contains(path) {
+                data.settings.searchRoots.append(path)
+            }
+        }
+        persist()
+    }
+
+    func removeSearchRoot(_ path: String) {
+        data.settings.searchRoots.removeAll { $0 == path }
+        unreadableRoots.removeAll { $0 == path }
+        persist()
+    }
+
+    /// 追加できたら nil、できなければ理由を返す
+    func addFolderName(_ rawName: String) -> String? {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty { return "名前を入力してください" }
+        if name.contains("/") { return "名前に / は使えません" }
+        if data.settings.folderNames.contains(name) { return "すでに入っています" }
+        data.settings.folderNames.append(name)
+        persist()
+        return nil
+    }
+
+    func removeFolderName(_ name: String) {
+        data.settings.folderNames.removeAll { $0 == name }
+        persist()
+    }
+
+    func setInterval(minutes: Int) {
+        guard data.settings.intervalMinutes != minutes else { return }
+        data.settings.intervalMinutes = minutes
+        persist()
+        reschedule()
+    }
+
+    func setLoginItem(enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            errors = []
+        } catch {
+            errors = ["ログイン時の起動を切り替えられませんでした: \(error.localizedDescription)"]
+        }
+        isLoginItemEnabled = SMAppService.mainApp.status == .enabled
+    }
+
+    // MARK: - Spotlight
+
+    func registerHelper() async {
+        do {
+            try spotlight.register()
+            errors = []
+        } catch {
+            // 許可待ちのときも失敗として返るが、状態は requiresApproval になるので案内はそちらで出す
+            logger.info("補助プログラムの登録: \(error.localizedDescription, privacy: .public)")
+        }
+        await refreshSpotlightState()
+        if case .active = spotlightState {
+            await syncSpotlight()
+        }
+    }
+
+    func refreshSpotlightState() async {
+        spotlightState = await spotlight.currentState()
+    }
+
+    /// 補助プログラムが使える状態なら、Spotlight の除外を記録にそろえる。使えなければ状態だけ更新する
+    func syncSpotlight() async {
+        let paths = data.records.filter(\.isSpotlightTarget).map(\.path)
+        spotlightState = await spotlight.sync(paths: paths)
+    }
+
+    // MARK: - 保存
+
+    private func persist() {
+        do {
+            try store.save(data)
+        } catch {
+            errors.append("設定を保存できませんでした: \(error.localizedDescription)")
+        }
+    }
+}
