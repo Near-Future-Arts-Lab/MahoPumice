@@ -6,4 +6,4 @@ DerivedData/
 *.xcodeproj/xcuserdata/
 *.xcodeproj/project.xcworkspace/xcuserdata/
 # XcodeGen で project.yml から生成するので管理しない
-MacMainte.xcodeproj/
+MahoPumice.xcodeproj/

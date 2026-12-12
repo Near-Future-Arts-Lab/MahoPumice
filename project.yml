@@ -1,4 +1,4 @@
-name: MacMainte
+name: MahoPumice
 options:
   bundleIdPrefix: com.dtsuka
   deploymentTarget:
@@ -9,8 +9,8 @@ options:
   developmentLanguage: ja
 
 packages:
-  MacMainteKit:
-    path: Packages/MacMainteKit
+  MahoPumiceKit:
+    path: Packages/MahoPumiceKit
 
 settings:
   base:
@@ -24,72 +24,75 @@ settings:
     DEVELOPMENT_TEAM: GQ7733PKYX
 
 targets:
-  MacMainte:
+  MahoPumice:
     type: application
+    productName: &appName Maho Pumice
     platform: macOS
     sources:
-      - path: MacMainte
+      - path: MahoPumice
       # SMAppService.daemon が読む launchd の設定は Contents/Library/LaunchDaemons に置く
-      - path: LaunchDaemons/com.dtsuka.MacMainte.Helper.plist
+      - path: LaunchDaemons/com.dtsuka.MahoPumice.Helper.plist
         buildPhase:
           copyFiles:
             destination: wrapper
             subpath: Contents/Library/LaunchDaemons
     dependencies:
-      - package: MacMainteKit
-      - target: MacMainteHelper
+      - package: MahoPumiceKit
+      - target: MahoPumiceHelper
         copy:
           destination: executables
     info:
-      path: MacMainte/Info.plist
+      path: MahoPumice/Info.plist
       properties:
-        CFBundleDisplayName: MacMainte
+        CFBundleDisplayName: $(PRODUCT_NAME)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSUIElement: true
         LSApplicationCategoryType: public.app-category.utilities
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.dtsuka.MacMainte
-        PRODUCT_NAME: MacMainte
+        PRODUCT_BUNDLE_IDENTIFIER: com.dtsuka.MahoPumice
+        PRODUCT_NAME: *appName
 
   # 起動時の自動探索や補助プログラムの登録を行わず、モデルだけをテストする。
-  MacMainteTests:
+  MahoPumiceTests:
     type: bundle.unit-test
     platform: macOS
     sources:
-      - MacMainteTests
-      - MacMainte/Models
-      - MacMainte/Services
+      - MahoPumiceTests
+      - MahoPumice/Models
+      - MahoPumice/Services
     dependencies:
-      - package: MacMainteKit
+      - package: MahoPumiceKit
     settings:
       base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dtsuka.MahoPumiceTests
         GENERATE_INFOPLIST_FILE: YES
 
-  MacMainteHelper:
+  MahoPumiceHelper:
     type: tool
+    productName: &helperName MahoPumiceHelper
     platform: macOS
     sources:
-      - path: MacMainteHelper
+      - path: MahoPumiceHelper
     dependencies:
-      - package: MacMainteKit
+      - package: MahoPumiceKit
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.dtsuka.MacMainte.Helper
-        PRODUCT_NAME: MacMainteHelper
+        PRODUCT_BUNDLE_IDENTIFIER: com.dtsuka.MahoPumice.Helper
+        PRODUCT_NAME: *helperName
         # 署名の識別子をバンドルIDにするため、Info.plist を実行ファイルに埋め込む
         GENERATE_INFOPLIST_FILE: YES
         CREATE_INFOPLIST_SECTION_IN_BINARY: YES
         SKIP_INSTALL: YES
 
 schemes:
-  MacMainte:
+  MahoPumice:
     build:
       targets:
-        MacMainte: all
+        MahoPumice: all
     run:
       config: Debug
     test:
       targets:
-        - MacMainteTests
+        - MahoPumiceTests
