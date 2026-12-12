@@ -45,7 +45,7 @@ struct MenuContentView: View {
 
     private var lastScanText: String {
         guard let last = model.data.lastScanAt else { return "まだ探していません" }
-        let time = last.formatted(date: .abbreviated, time: .shortened)
+        let time = last.formatted(date: .numeric, time: .shortened)
         return "最終実行: \(time)（新規 \(model.data.lastScanNewCount) 件）"
     }
 

@@ -4,6 +4,9 @@ options:
   deploymentTarget:
     macOS: "15.0"
   createIntermediateGroups: true
+  # 画面の文言は日本語なので、アプリの言語も日本語と宣言する。
+  # 英語のままだと、Mac の言語が日本語でも日付などが英語の書式（en_JP）で表示される
+  developmentLanguage: ja
 
 packages:
   MacMainteKit:
