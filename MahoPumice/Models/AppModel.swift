@@ -9,6 +9,7 @@ import ServiceManagement
 @MainActor
 final class AppModel {
     let disk: DiskUsageModel
+    let memory: MemoryMonitor
     private(set) var data: AppData
     private(set) var isScanning = false
     private(set) var isCleaningUp = false
@@ -41,6 +42,7 @@ final class AppModel {
     ) {
         self.store = store
         disk = DiskUsageModel(store: store.diskReports)
+        memory = MemoryMonitor(store: store.memoryHistory)
         self.spotlight = spotlight
         self.backup = backup
         data = store.load()
@@ -51,6 +53,7 @@ final class AppModel {
 
     func start() {
         disk.start()
+        memory.start()
         scheduler.observeWake { [weak self] in
             guard let self else { return }
             // スリープ中に予定時刻を過ぎていたら、すぐ探す

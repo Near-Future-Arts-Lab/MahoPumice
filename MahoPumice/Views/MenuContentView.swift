@@ -11,6 +11,12 @@ struct MenuContentView: View {
         if let space = model.disk.homeSpace {
             Text("ホームの空き容量　\(space.free.diskSize) / \(space.total.diskSize)")
         }
+        if let snapshot = model.memory.latest {
+            Text("メモリ圧迫　\(snapshot.pressure.label)　スワップ \(snapshot.swap?.memorySize ?? "不明")")
+        }
+        if model.memory.error != nil {
+            Text("メモリ診断でエラーが発生しました")
+        }
         ForEach(loadLines, id: \.self) { line in
             Text(line)
         }
@@ -31,6 +37,8 @@ struct MenuContentView: View {
 
         Button("除外管理…") { open(WindowID.exclusions) }
             .keyboardShortcut("l")
+        Button("メモリ診断…") { open(WindowID.memory) }
+            .keyboardShortcut("m", modifiers: [.command, .shift])
         Button(model.disk.scanningRoot == nil ? "ディスク使用量…" : "ディスク使用量（スキャン中）…") { open(WindowID.disk) }
             .keyboardShortcut("d")
         Button("設定…") { open(WindowID.settings) }
