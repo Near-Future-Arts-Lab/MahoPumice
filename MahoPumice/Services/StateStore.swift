@@ -6,6 +6,7 @@ import os
 struct StateStore {
     private let fileURL: URL
     private let homeDirectory: String
+    var workPresets: URL { fileURL.deletingLastPathComponent().appendingPathComponent("work-presets.json") }
     var diskReports: DiskReportStore { DiskReportStore(homeDirectory: homeDirectory) }
     var memoryHistory: MemoryHistoryStore { MemoryHistoryStore(homeDirectory: homeDirectory) }
     private static let logger = Logger(subsystem: HelperConstants.appBundleIdentifier, category: "store")

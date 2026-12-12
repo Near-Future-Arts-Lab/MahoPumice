@@ -71,7 +71,7 @@ enum MemorySampler {
         return Int64(exactly: (value * Double(multiplier)).rounded())
     }
 
-    private static func currentPressure() -> MemoryPressure {
+    static func currentPressure() -> MemoryPressure {
         var value: Int32 = 0
         var size = MemoryLayout.size(ofValue: value)
         guard sysctlbyname("kern.memorystatus_vm_pressure_level", &value, &size, nil, 0) == 0 else { return .unknown }
@@ -85,7 +85,7 @@ enum MemorySampler {
         return Int64(usage.xsu_used)
     }
 
-    private static func virtualMemory() -> (used: Int64, compressed: Int64)? {
+    static func virtualMemory() -> (used: Int64, compressed: Int64)? {
         var vm = vm_statistics64()
         var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: vm) / MemoryLayout<integer_t>.size)
         let host = mach_host_self()
