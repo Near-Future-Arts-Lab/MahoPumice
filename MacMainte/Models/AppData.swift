@@ -28,6 +28,8 @@ struct AppData: Codable, Equatable, Sendable {
     var lastScanNewCount: Int
     /// 「すべて外す」のあとは、勝手に除外し直さないよう自動実行を止める
     var isPaused: Bool
+    /// 登録が失われても、管理中の Spotlight 除外を解除するまでは後始末を完了扱いにしない。
+    var hasManagedSpotlightExclusions: Bool?
 
     static func initial(homeDirectory: String) -> AppData {
         AppData(
@@ -50,6 +52,14 @@ enum SpotlightState: Equatable, Sendable {
     case needsFullDiskAccess
     case active(managedCount: Int)
     case failed(String)
+
+    var syncFailure: String? {
+        switch self {
+        case .active: nil
+        case .failed(let message): "Spotlight: \(message)"
+        default: summary
+        }
+    }
 
     var summary: String {
         switch self {

@@ -30,10 +30,11 @@ struct SystemExclusionListView: View {
         }
         .padding()
         .frame(minWidth: 760, minHeight: 420)
+        .disabled(model.isCleaningUp)
         .task { await model.refreshSystemExclusions() }
         // 一覧にドラッグしたものは、追加用のシートに並べてから追加する
         .dropDestination(for: URL.self) { urls, _ in
-            guard isHelperActive, !model.isUpdatingSystemExclusions else { return false }
+            guard isHelperActive, !model.isUpdatingSystemExclusions, !model.isCleaningUp else { return false }
             PendingSystemExclusion.append(urls, to: &pendingItems, existing: model.systemExclusions)
             isAddSheetPresented = true
             return true

@@ -32,8 +32,21 @@ private final class ResumeOnce<Value: Sendable>: Sendable {
     }
 }
 
+@MainActor
+protocol SpotlightServicing {
+    func register() throws
+    func unregister() async throws
+    func currentState() async -> SpotlightState
+    func sync(paths: [String], releasingLegacyPaths: [String]) async -> (state: SpotlightState, canUnregisterHelper: Bool)
+    func fetchSystemExclusions() async throws -> SystemExclusions
+    func removeSpotlightUserExclusions(_ paths: [String]) async throws -> ExclusionUpdateResult
+    func removeTimeMachinePathExclusions(_ paths: [String]) async throws -> ExclusionUpdateResult
+    func addSpotlightUserExclusions(_ paths: [String]) async throws -> ExclusionUpdateResult
+    func addTimeMachinePathExclusions(_ paths: [String]) async throws -> ExclusionUpdateResult
+}
+
 /// root の補助プログラムとのやりとりと、その登録状態の管理
-struct SpotlightService {
+struct SpotlightService: SpotlightServicing {
     private var daemon: SMAppService { SMAppService.daemon(plistName: HelperConstants.launchDaemonPlistName) }
 
     func register() throws {
@@ -63,17 +76,17 @@ struct SpotlightService {
         }
     }
 
-    /// アプリが管理する Spotlight 除外を paths にそろえる。使える状態でなければ何もせず状態だけ返す
-    func sync(paths: [String]) async -> SpotlightState {
+    /// ほかのユーザーの管理対象があるときは、共有の補助プログラムを残す。
+    func sync(paths: [String], releasingLegacyPaths: [String]) async -> (state: SpotlightState, canUnregisterHelper: Bool) {
         let state = await currentState()
-        guard case .active = state else { return state }
+        guard case .active = state else { return (state, false) }
         do {
             let result: SpotlightApplyResult = try await call { proxy, reply in
-                proxy.applySpotlightExclusions(paths, withReply: reply)
+                proxy.applySpotlightExclusions(paths, releasingLegacyPaths: releasingLegacyPaths, withReply: reply)
             }
-            return .active(managedCount: result.managedCount)
+            return (.active(managedCount: result.managedCount), result.canUnregisterHelper)
         } catch {
-            return .failed(error.localizedDescription)
+            return (.failed(error.localizedDescription), false)
         }
     }
 

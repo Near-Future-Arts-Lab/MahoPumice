@@ -62,7 +62,7 @@ struct SystemExclusionAddSheet: View {
                 .keyboardShortcut(.cancelAction)
                 Button(checkedCount == 0 ? "追加" : "\(checkedCount) 件を追加", action: add)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(checkedCount == 0)
+                    .disabled(checkedCount == 0 || model.isCleaningUp)
             }
         }
         .padding()

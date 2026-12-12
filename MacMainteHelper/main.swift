@@ -95,23 +95,33 @@ final class SpotlightHelper: NSObject, SpotlightHelperProtocol {
     // 書き換えが重ならないよう1本の列で処理する
     static let queue = DispatchQueue(label: "com.dtsuka.MacMainte.Helper.spotlight")
 
-    func applySpotlightExclusions(_ paths: [String], withReply reply: @escaping @Sendable (Data?, String?) -> Void) {
+    private let userID: uid_t
+
+    init(userID: uid_t) {
+        self.userID = userID
+    }
+
+    func applySpotlightExclusions(_ paths: [String], releasingLegacyPaths: [String], withReply reply: @escaping @Sendable (Data?, String?) -> Void) {
         IdleExit.schedule(on: Self.queue)
-        Self.queue.async {
+        Self.queue.async { [userID] in
             defer { IdleExit.schedule(on: Self.queue) }
-            if let message = Self.invalidPathsMessage(paths) {
+            if let message = Self.invalidPathsMessage(paths + releasingLegacyPaths) {
                 reply(nil, message)
                 return
             }
             do {
-                let plan = try HelperEnvironment.configurationFile.apply(desired: Set(paths), now: Date())
+                let desired = Set(paths)
+                let plan = try HelperEnvironment.configurationFile.apply(
+                    desired: desired, userID: userID, releasingLegacyPaths: Set(releasingLegacyPaths), now: Date()
+                )
                 let restarted = plan.changed ? Self.restartSpotlight() : false
                 HelperEnvironment.logger.info("Spotlight 除外: 追加 \(plan.added.count) 件、削除 \(plan.removed.count) 件")
                 let result = SpotlightApplyResult(
                     added: plan.added.count,
                     removed: plan.removed.count,
-                    managedCount: plan.managed.count,
-                    restartedSpotlight: restarted
+                    managedCount: plan.managed.intersection(desired).count,
+                    restartedSpotlight: restarted,
+                    canUnregisterHelper: plan.canUnregisterHelper
                 )
                 reply(try JSONEncoder().encode(result), nil)
             } catch {
@@ -123,17 +133,19 @@ final class SpotlightHelper: NSObject, SpotlightHelperProtocol {
 
     func fetchStatus(withReply reply: @escaping @Sendable (Data?, String?) -> Void) {
         IdleExit.schedule(on: Self.queue)
-        Self.queue.async {
+        Self.queue.async { [userID] in
             defer { IdleExit.schedule(on: Self.queue) }
             let file = HelperEnvironment.configurationFile
-            let status = SpotlightHelperStatus(
-                canReadConfiguration: file.canReadConfiguration(),
-                managedCount: file.managedPaths().count
-            )
             do {
+                let status: SpotlightHelperStatus
+                do {
+                    status = SpotlightHelperStatus(canReadConfiguration: true, managedCount: try file.managedPaths(for: userID).count)
+                } catch SpotlightConfigurationError.configurationUnreadable {
+                    status = SpotlightHelperStatus(canReadConfiguration: false, managedCount: 0)
+                }
                 reply(try JSONEncoder().encode(status), nil)
             } catch {
-                reply(nil, error.localizedDescription)
+                reply(nil, Self.message(for: error))
             }
         }
     }
@@ -301,6 +313,10 @@ final class SpotlightHelper: NSObject, SpotlightHelperProtocol {
             return "Spotlight の設定ファイルを読めません。MacMainte にフルディスクアクセスを許可してください"
         case .invalidFormat:
             return "Spotlight の設定ファイルの形式を読み取れませんでした"
+        case .invalidManagedList:
+            return "Spotlight の管理記録の形式を読み取れないため、設定を変更しませんでした"
+        case .recoveryConflict:
+            return "中断した更新の前後どちらとも Spotlight の除外が一致しないため、設定と管理記録をそのまま残しました"
         case .verificationFailed:
             return "Spotlight の設定ファイルを書き換えましたが、確認で内容が一致しませんでした"
         case nil:
@@ -312,7 +328,7 @@ final class SpotlightHelper: NSObject, SpotlightHelperProtocol {
 final class ListenerDelegate: NSObject, NSXPCListenerDelegate {
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection newConnection: NSXPCConnection) -> Bool {
         newConnection.exportedInterface = NSXPCInterface(with: SpotlightHelperProtocol.self)
-        newConnection.exportedObject = SpotlightHelper()
+        newConnection.exportedObject = SpotlightHelper(userID: newConnection.effectiveUserIdentifier)
         newConnection.resume()
         return true
     }

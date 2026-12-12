@@ -16,6 +16,7 @@ struct SettingsView: View {
         }
         .padding()
         .frame(width: 620, height: 520)
+        .disabled(model.isCleaningUp)
     }
 }
 
@@ -50,13 +51,13 @@ private struct GeneralSettingsView: View {
             }
 
             Section("後始末") {
-                Text("アプリを捨てる前に使います。このアプリが付けた Time Machine と Spotlight の除外を外し、補助プログラムの登録も外して、自動実行を止めます。「既存」の Time Machine 除外はそのまま残します。")
+                Text("自動実行を止め、このユーザーがアプリで付けた Time Machine と Spotlight の除外を外します。「既存」の Time Machine 除外は残します。ほかのユーザーの管理対象が残っている間は、補助プログラムの登録を維持します。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Button("このアプリが付けた除外をすべて外す…", role: .destructive) {
+                Button(model.isCleaningUp ? "除外を外しています…" : "このアプリが付けた除外をすべて外す…", role: .destructive) {
                     isConfirmingRemoveAll = true
                 }
-                .disabled(model.isScanning)
+                .disabled(!model.canCleanUp)
             }
 
             ErrorListView(errors: model.errors)
@@ -67,7 +68,7 @@ private struct GeneralSettingsView: View {
                 Task { await model.removeAllExclusions() }
             }
         } message: {
-            Text("\(model.data.records.count) 件の記録を消し、自動実行を止めます。")
+            Text("自動実行を止め、\(model.data.records.count) 件の記録を整理します。解除に失敗した項目は記録に残るので、もう一度お試しください。")
         }
     }
 

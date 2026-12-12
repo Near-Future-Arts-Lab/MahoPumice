@@ -9,6 +9,9 @@ public struct SpotlightExclusionPlan: Equatable, Sendable {
     public var added: [String]
     public var removed: [String]
 
+    /// 全利用者の同期対象と旧形式の管理対象がなくなった場合だけ登録を外せる。
+    public var canUnregisterHelper = false
+
     public var changed: Bool { !added.isEmpty || !removed.isEmpty }
 
     public init(exclusions: [String], managed: Set<String>, added: [String], removed: [String]) {

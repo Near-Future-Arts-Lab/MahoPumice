@@ -23,7 +23,7 @@ struct MenuContentView: View {
         Button(model.isScanning ? "探しています…" : "今すぐ探す") {
             Task { await model.scanNow() }
         }
-        .disabled(model.isScanning)
+        .disabled(model.isScanning || model.isCleaningUp)
         .keyboardShortcut("r")
 
         Button("除外一覧…") { open(WindowID.list) }
@@ -36,6 +36,7 @@ struct MenuContentView: View {
             Button("自動実行を再開") {
                 Task { await model.resume() }
             }
+            .disabled(model.isCleaningUp)
         }
 
         Divider()

@@ -18,6 +18,7 @@ struct ExclusionListView: View {
         }
         .padding()
         .frame(minWidth: 760, minHeight: 420)
+        .disabled(model.isCleaningUp)
     }
 
     private var header: some View {

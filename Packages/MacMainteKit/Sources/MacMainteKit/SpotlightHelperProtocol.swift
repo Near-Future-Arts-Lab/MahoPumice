@@ -9,7 +9,7 @@ public enum HelperConstants {
 /// アプリと root の補助プログラムの間のやりとり。結果は JSON で返す
 @objc public protocol SpotlightHelperProtocol {
     /// アプリが管理する Spotlight 除外を paths にそろえる。成功時は SpotlightApplyResult の JSON
-    func applySpotlightExclusions(_ paths: [String], withReply reply: @escaping @Sendable (Data?, String?) -> Void)
+    func applySpotlightExclusions(_ paths: [String], releasingLegacyPaths: [String], withReply reply: @escaping @Sendable (Data?, String?) -> Void)
     /// 設定ファイルを読めるか（フルディスクアクセスがあるか）など。成功時は SpotlightHelperStatus の JSON
     func fetchStatus(withReply reply: @escaping @Sendable (Data?, String?) -> Void)
     /// システム設定などで入れた Spotlight と Time Machine の除外。成功時は SystemExclusions の JSON
@@ -54,12 +54,14 @@ public struct SpotlightApplyResult: Codable, Equatable, Sendable {
     public var removed: Int
     public var managedCount: Int
     public var restartedSpotlight: Bool
+    public var canUnregisterHelper: Bool
 
-    public init(added: Int, removed: Int, managedCount: Int, restartedSpotlight: Bool) {
+    public init(added: Int, removed: Int, managedCount: Int, restartedSpotlight: Bool, canUnregisterHelper: Bool) {
         self.added = added
         self.removed = removed
         self.managedCount = managedCount
         self.restartedSpotlight = restartedSpotlight
+        self.canUnregisterHelper = canUnregisterHelper
     }
 }
 

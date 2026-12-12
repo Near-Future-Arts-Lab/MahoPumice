@@ -10,6 +10,9 @@ import ServiceManagement
 final class AppModel {
     private(set) var data: AppData
     private(set) var isScanning = false
+    private(set) var isCleaningUp = false
+    private var pendingSyncs = 0
+    var canCleanUp: Bool { !isScanning && !isUpdatingSystemExclusions && !isCleaningUp && pendingSyncs == 0 }
     /// 存在するのに読めなかった探す場所
     private(set) var unreadableRoots: [String] = []
     /// 直近の操作で起きたエラー（画面に出す）
@@ -25,16 +28,18 @@ final class AppModel {
     @ObservationIgnored private let store: StateStore
     @ObservationIgnored private let scheduler = ScanScheduler()
     @ObservationIgnored private let loadMonitor = ProcessLoadMonitor()
-    @ObservationIgnored private let spotlight = SpotlightService()
+    @ObservationIgnored private let spotlight: any SpotlightServicing
     @ObservationIgnored private let backup: any BackupExclusionManaging
     @ObservationIgnored private let homeDirectory = NSHomeDirectory()
     @ObservationIgnored private let logger = Logger(subsystem: "com.dtsuka.MacMainte", category: "model")
 
     init(
         store: StateStore = StateStore(),
+        spotlight: any SpotlightServicing = SpotlightService(),
         backup: any BackupExclusionManaging = BackupExclusion()
     ) {
         self.store = store
+        self.spotlight = spotlight
         self.backup = backup
         data = store.load()
         isLoginItemEnabled = SMAppService.mainApp.status == .enabled
@@ -47,7 +52,10 @@ final class AppModel {
             guard let self else { return }
             // スリープ中に予定時刻を過ぎていたら、すぐ探す
             if !data.isPaused, isOverdue {
-                Task { await self.scanNow() }
+                Task {
+                    guard !self.data.isPaused else { return }
+                    await self.scanNow()
+                }
             }
         }
         reschedule()
@@ -74,14 +82,15 @@ final class AppModel {
             return
         }
         scheduler.start(intervalMinutes: data.settings.intervalMinutes) { [weak self] in
-            await self?.scanNow()
+            guard let self, !self.data.isPaused else { return }
+            await self.scanNow()
         }
     }
 
     // MARK: - 探索
 
-    func scanNow() async {
-        guard !isScanning else { return }
+    func scanNow(releasingLegacyPaths: [String] = []) async {
+        guard !isScanning, !isCleaningUp else { return }
         isScanning = true
         defer { isScanning = false }
 
@@ -101,13 +110,14 @@ final class AppModel {
         unreadableRoots = outcome.unreadableRoots
         errors = outcome.failures
         persist()
-        await syncSpotlight()
+        await syncSpotlight(releasingLegacyPaths: releasingLegacyPaths)
     }
 
     // MARK: - 一覧の操作
 
     /// Time Machine と Spotlight の両方から外し、自動では除外し直さないようにする
     func unexclude(_ record: ExclusionRecord) async {
+        guard !isCleaningUp, !isScanning else { return }
         do {
             try backup.setExcluded(record.path, false)
         } catch {
@@ -121,11 +131,11 @@ final class AppModel {
         }
         errors = []
         persist()
-        await syncSpotlight()
+        await syncSpotlight(releasingLegacyPaths: record.isSpotlightTarget ? [record.path] : [])
     }
 
     func addManual(_ urls: [URL]) async {
-        guard !isScanning else { return }
+        guard !isCleaningUp, !isScanning else { return }
         var failures: [String] = []
         for url in urls {
             let path = url.standardizedFileURL.path
@@ -157,7 +167,7 @@ final class AppModel {
 
     /// 「除外しない」一覧から外して、すぐ除外し直す
     func restore(_ folder: IgnoredFolder) async {
-        guard !isScanning, data.ignored.contains(folder) else { return }
+        guard !isCleaningUp, !isScanning, data.ignored.contains(folder) else { return }
         if FileManager.default.fileExists(atPath: folder.path) {
             do {
                 let record = try excludeFromBackup(folder.path, kind: .auto)
@@ -176,38 +186,50 @@ final class AppModel {
 
     /// アプリを捨てる前の後始末。アプリが付けた除外を外し、補助プログラムの登録も外して、自動実行を止める
     func removeAllExclusions() async {
-        var failures: [String] = []
-        // 「既存」はアプリより前に付いていた Time Machine の除外なので残す
+        guard canCleanUp else { return }
+        isCleaningUp = true
+        defer { isCleaningUp = false }
+        data.isPaused = true
+        reschedule()
+        errors = []
+        guard persist() else { return }
+
+        // 権限が戻ってから再試行できるよう、Spotlight を解除できるまでは記録も印も残す。
+        let paths = data.records.filter(\.isSpotlightTarget).map(\.path)
+        let result = await spotlight.sync(paths: [], releasingLegacyPaths: paths)
+        spotlightState = result.state
+        switch result.state {
+        case .active(managedCount: 0):
+            break
+        case .notRegistered where data.hasManagedSpotlightExclusions != true:
+            break
+        default:
+            let reason = result.state.syncFailure ?? "Spotlight の除外が残っています"
+            errors = ["\(reason)。権限と登録を確認してから、もう一度「すべて外す」を実行してください。"]
+            return
+        }
+        data.hasManagedSpotlightExclusions = false
+        var remaining: [ExclusionRecord] = []
         for record in data.records where record.kind != .existing {
             do {
                 try backup.setExcluded(record.path, false)
             } catch {
-                failures.append("\(record.path): \(error.localizedDescription)")
+                remaining.append(record)
+                errors.append("\(record.path): \(error.localizedDescription)")
             }
         }
-        if case .active = spotlightState {
-            let state = await spotlight.sync(paths: [])
-            if case .failed(let message) = state {
-                failures.append("Spotlight: \(message)")
-            }
-        }
+        data.records = remaining
+        guard persist(), remaining.isEmpty, result.canUnregisterHelper else { return }
         do {
             try await spotlight.unregister()
+            await refreshSpotlightState()
         } catch {
-            // 未登録のときも失敗が返るので、登録されていたときだけ知らせる
-            if spotlightState != .notRegistered {
-                failures.append("補助プログラムの登録解除: \(error.localizedDescription)")
-            }
+            errors.append("補助プログラムの登録解除: \(error.localizedDescription)")
         }
-        data.records = []
-        data.isPaused = true
-        errors = failures
-        persist()
-        reschedule()
-        await refreshSpotlightState()
     }
 
     func resume() async {
+        guard !isCleaningUp else { return }
         data.isPaused = false
         persist()
         reschedule()
@@ -250,6 +272,7 @@ final class AppModel {
 
     /// 除外名を消す。releaseExclusions が true なら、その名前で自動で除外したフォルダの除外も外す
     func removeFolderName(_ name: String, releaseExclusions: Bool) async {
+        guard !isCleaningUp, !isScanning else { return }
         data.settings.folderNames.removeAll { $0 == name }
         let targets = releaseExclusions ? autoExcludedRecords(named: name) : []
         guard !targets.isEmpty else {
@@ -271,7 +294,7 @@ final class AppModel {
         data.records.removeAll { releasedPaths.contains($0.path) }
         persist()
         // 外したフォルダの中の node_modules などを、次の定期実行を待たずに除外する（Spotlight の同期もここで行う）
-        await scanNow()
+        await scanNow(releasingLegacyPaths: Array(releasedPaths))
         errors = failures + errors
     }
 
@@ -299,6 +322,7 @@ final class AppModel {
     // MARK: - Spotlight
 
     func registerHelper() async {
+        guard !isCleaningUp else { return }
         do {
             try spotlight.register()
             errors = []
@@ -317,15 +341,23 @@ final class AppModel {
     }
 
     /// 補助プログラムが使える状態なら、Spotlight の除外を記録にそろえる。使えなければ状態だけ更新する
-    func syncSpotlight() async {
+    func syncSpotlight(releasingLegacyPaths: [String] = []) async {
+        guard !isCleaningUp else { return }
+        pendingSyncs += 1
+        defer { pendingSyncs -= 1 }
         let paths = data.records.filter(\.isSpotlightTarget).map(\.path)
-        spotlightState = await spotlight.sync(paths: paths)
+        spotlightState = await spotlight.sync(paths: paths, releasingLegacyPaths: releasingLegacyPaths).state
+        if case .active(let count) = spotlightState, data.hasManagedSpotlightExclusions != (count > 0) {
+            data.hasManagedSpotlightExclusions = count > 0
+            persist()
+        }
     }
 
     // MARK: - システム設定の除外
 
     /// 読めなかったときは、理由を errors に足す
     func refreshSystemExclusions() async {
+        guard !isCleaningUp else { return }
         isUpdatingSystemExclusions = true
         defer { isUpdatingSystemExclusions = false }
         await loadSystemExclusions()
@@ -333,6 +365,7 @@ final class AppModel {
 
     /// 選んだ除外を外す。外すと Spotlight の検索と Time Machine のバックアップの対象に戻る
     func removeSystemExclusions(_ entries: [SystemExclusionEntry]) async {
+        guard !isCleaningUp else { return }
         isUpdatingSystemExclusions = true
         defer { isUpdatingSystemExclusions = false }
 
@@ -345,8 +378,11 @@ final class AppModel {
             } catch {
                 failures.append("Spotlight の除外を外せませんでした: \(error.localizedDescription)")
             }
-            // このアプリでも除外しているものは、アプリの管理分として入れ直す
+            // 補助プログラムが管理を引き継いだ分と、アプリ側の最新の記録を照合する。
             await syncSpotlight()
+            if let message = spotlightState.syncFailure {
+                failures.append("アプリの除外を再同期できませんでした。\(message)")
+            }
         }
         if !timeMachinePaths.isEmpty {
             do {
@@ -361,6 +397,7 @@ final class AppModel {
 
     /// システム設定から入れたのと同じ除外として追加する（フォルダだけを Spotlight に渡すのは呼び出し側で行う）
     func addSystemExclusions(spotlightPaths: [String], timeMachinePaths: [String]) async {
+        guard !isCleaningUp else { return }
         isUpdatingSystemExclusions = true
         defer { isUpdatingSystemExclusions = false }
 
@@ -399,11 +436,14 @@ final class AppModel {
 
     // MARK: - 保存
 
-    private func persist() {
+    @discardableResult
+    private func persist() -> Bool {
         do {
             try store.save(data)
+            return true
         } catch {
             errors.append("設定を保存できませんでした: \(error.localizedDescription)")
+            return false
         }
     }
 }
