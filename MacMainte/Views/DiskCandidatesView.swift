@@ -1,7 +1,16 @@
+import AppKit
 import MacMainteKit
 import SwiftUI
 
 extension CleanupKind {
+    var molePreview: String? {
+        switch self {
+        case .modules, .next, .turbo, .rustTarget: "mo purge --dry-run"
+        case .downloads: "mo installer --dry-run"
+        default: needsReview ? nil : "mo clean --dry-run"
+        }
+    }
+
     var title: String {
         switch self {
         case .appCaches: "アプリのキャッシュ"
@@ -48,9 +57,12 @@ extension CleanupKind {
 }
 
 struct DiskCandidatesView: View {
+    let model: AppModel
     let report: DiskReport
     @Binding var selected: Set<String>
     let reveal: (String) -> Void
+    @State private var confirming = false
+    @State private var copied: CleanupKind?
 
     private struct Group: Identifiable {
         let id: CleanupKind
@@ -85,6 +97,9 @@ struct DiskCandidatesView: View {
                                 ForEach(matching) { group in
                                     DisclosureGroup {
                                         Text(group.id.note).font(.caption).foregroundStyle(.secondary)
+                                        if let preview = group.id.molePreview {
+                                            moleButton(group.id, command: preview)
+                                        }
                                         ForEach(group.items) { item in candidate(item) }
                                     } label: {
                                         HStack {
@@ -107,11 +122,31 @@ struct DiskCandidatesView: View {
                 selectionSummary
             }
         }
+        .sheet(isPresented: $confirming) {
+            ArtifactTrashSheet(items: selection, busy: model.isScanning || model.isCleaningUp) {
+                let paths = selected
+                confirming = false
+                Task { await model.disk.moveToTrash(paths, scannedAt: report.scannedAt) }
+            }
+        }
+    }
+
+    private func moleButton(_ kind: CleanupKind, command: String) -> some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            if NSPasteboard.general.setString(command, forType: .string) { copied = kind }
+        } label: {
+            Label(copied == kind ? "コピー済み　\(command)" : "\(command) をコピー",
+                  systemImage: copied == kind ? "checkmark" : "doc.on.doc")
+                .font(.caption)
+        }
+        .buttonStyle(.link)
+        .help("Mole の確認用コマンドです。対象はこの選択に限定されません。アプリからは実行しません。")
     }
 
     private func candidate(_ item: DiskCandidate) -> some View {
         HStack {
-            Toggle("見積もりに含める", isOn: Binding(
+            Toggle("整理候補を選択", isOn: Binding(
                 get: { selected.contains(item.path) },
                 set: { if $0 { selected.insert(item.path) } else { selected.remove(item.path) } }
             ))
@@ -120,7 +155,8 @@ struct DiskCandidatesView: View {
             Button { reveal(item.path) } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.path.abbreviatedPath).lineLimit(1).truncationMode(.middle)
-                    Text(item.bytes.diskSize).font(.caption).foregroundStyle(.secondary)
+                    Text(item.canMoveToTrash ? "\(item.bytes.diskSize) ・ 移動可" : item.bytes.diskSize)
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
             .buttonStyle(.plain)
@@ -130,8 +166,13 @@ struct DiskCandidatesView: View {
         }
     }
 
+    private var selection: [DiskCandidate] {
+        report.candidates.filter { selected.contains($0.path) }
+    }
+
     private var selectionSummary: some View {
-        let bytes = report.candidates.filter { selected.contains($0.path) }.reduce(0) { $0 + $1.bytes }
+        let bytes = selection.reduce(0) { $0 + $1.bytes }
+        let movable = !selected.isEmpty && selection.allSatisfy(\.canMoveToTrash)
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("選択中 \(selected.count) 件").font(.headline)
@@ -142,9 +183,21 @@ struct DiskCandidatesView: View {
             if let space = report.space {
                 LabeledContent("整理後の空き容量の目安", value: min(space.total, space.free + bytes).diskSize)
             }
-            Text("選択だけでは削除されません。共有ファイルなどにより実際に空く容量は異なります。")
+            Text("共有ファイルなどにより実際に空く容量は異なります。ゴミ箱への移動だけでは容量は空きません。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            if model.disk.isRestored {
+                Text("前回の結果です。ゴミ箱への移動には再スキャンが必要です。")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if !selected.isEmpty {
+                if movable {
+                    Button("選択した \(selected.count) 件をゴミ箱に移動…", role: .destructive) { confirming = true }
+                        .disabled(model.isScanning || model.isCleaningUp)
+                } else {
+                    Text("「移動可」の成果物だけを選ぶとゴミ箱に移動できます。ほかの項目は Finder で確認してください。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
         }
         .padding()
     }

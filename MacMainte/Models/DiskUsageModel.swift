@@ -32,6 +32,8 @@ final class DiskUsageModel {
     private(set) var scanningRoot: URL?
     private(set) var progress: DiskScanProgress?
     private(set) var isCancelling = false
+    private(set) var isMoving = false
+    private(set) var lastMovedRoot: URL?
     var message: String?
     @ObservationIgnored private var worker: Task<DiskReport, Error>?
     @ObservationIgnored private var monitor: Task<Void, Never>?
@@ -70,6 +72,7 @@ final class DiskUsageModel {
     }
 
     func clear() async {
+        guard !isMoving, worker == nil else { return }
         do {
             try await store.clear()
             setReport(nil, restored: false)
@@ -80,7 +83,7 @@ final class DiskUsageModel {
     }
 
     func scan(_ url: URL, tracking: Set<String> = []) {
-        guard worker == nil else { return }
+        guard worker == nil, !isMoving else { return }
         let root = url.standardizedFileURL
         scanningRoot = root
         message = nil
@@ -104,6 +107,7 @@ final class DiskUsageModel {
                 let result = try await task.value
                 guard !task.isCancelled else { return }
                 setReport(result, restored: false)
+                lastMovedRoot = nil
                 refreshSpace()
                 do {
                     try await store.save(result)
@@ -122,5 +126,28 @@ final class DiskUsageModel {
         guard let worker else { return }
         isCancelling = true
         worker.cancel()
+    }
+
+    func moveToTrash(_ paths: Set<String>, scannedAt: Date) async {
+        guard let report, !isRestored, report.scannedAt == scannedAt, !paths.isEmpty,
+              worker == nil, !isMoving else { return }
+        let items = report.candidates.filter { paths.contains($0.path) }
+        guard items.count == paths.count, items.allSatisfy(\.canMoveToTrash) else { return }
+        isMoving = true
+        defer { isMoving = false }
+        let result = await Task.detached(priority: .userInitiated) {
+            ArtifactTrash.move(items)
+        }.value
+        if result.moved > 0 {
+            lastMovedRoot = URL(fileURLWithPath: report.root.path)
+            setReport(nil, restored: false)
+            do {
+                try await store.clear()
+            } catch {
+                message = result.summary + "\n前回の結果を消去できませんでした。再スキャンしてください。"
+                return
+            }
+        }
+        message = result.summary
     }
 }

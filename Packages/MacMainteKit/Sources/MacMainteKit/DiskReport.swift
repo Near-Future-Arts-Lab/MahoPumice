@@ -50,6 +50,10 @@ public struct DiskCandidate: Codable, Identifiable, Sendable {
     public let kind: CleanupKind
     public let bytes: Int64
     public var id: String { path }
+    // 移動に必要な情報は今回の走査中だけ保持し、保存したレポートには含めない。
+    var identity: ArtifactIdentity?
+    enum CodingKeys: CodingKey { case path, kind, bytes }
+    public var canMoveToTrash: Bool { identity != nil }
 }
 
 public enum DiskCategory: String, Codable, CaseIterable, Sendable {

@@ -26,6 +26,7 @@ public struct DiskUsageScanner: Sendable {
         let path: String
         let kind: CleanupKind?
         let covered: Bool
+        let skippedAtStart: Int
         var bytes: Int64
         var children: [DiskFolder] = []
 
@@ -97,7 +98,11 @@ public struct DiskUsageScanner: Sendable {
                 let directory = stack.removeLast()
                 if tracking.contains(directory.path) { trackedSizes[directory.path] = directory.bytes }
                 if let kind = directory.kind, directory.bytes > 0 {
-                    candidates.append(.init(path: directory.path, kind: kind, bytes: directory.bytes))
+                    var candidate = DiskCandidate(path: directory.path, kind: kind, bytes: directory.bytes)
+                    if level > 0, directory.skippedAtStart == skipped, let original = item.fts_statp?.pointee {
+                        candidate.identity = ArtifactIdentity(path: directory.path, kind: kind, attributes: original)
+                    }
+                    candidates.append(candidate)
                 }
                 if level == 0 {
                     rootNode = directory.folder()
@@ -123,7 +128,8 @@ public struct DiskUsageScanner: Sendable {
                 let path = String(cString: item.fts_path)
                 let covered = stack.last?.covered ?? false
                 let kind = covered ? nil : DiskRules.match(path, home: home, depth: level)
-                stack.append(Directory(path: path, kind: kind, covered: covered || kind != nil, bytes: bytes))
+                stack.append(Directory(path: path, kind: kind, covered: covered || kind != nil,
+                                       skippedAtStart: skipped, bytes: bytes))
             } else if level > 0 {
                 stack[level - 1].bytes += bytes
             }

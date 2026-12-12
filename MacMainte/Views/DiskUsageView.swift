@@ -19,7 +19,7 @@ struct DiskUsageView: View {
         VStack(spacing: 0) {
             if let message = disk.message {
                 HStack {
-                    Label(message, systemImage: "exclamationmark.triangle")
+                    Label(message, systemImage: "info.circle")
                         .textSelection(.enabled)
                     Spacer()
                     Button("閉じる") { disk.message = nil }
@@ -27,7 +27,9 @@ struct DiskUsageView: View {
                 .padding()
                 Divider()
             }
-            if let root = disk.scanningRoot {
+            if disk.isMoving {
+                ProgressView("ゴミ箱に移動中…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let root = disk.scanningRoot {
                 scanProgress(root)
             } else if let report = disk.report {
                 DiskReportView(model: model, report: report)
@@ -38,6 +40,10 @@ struct DiskUsageView: View {
                 } description: {
                     Text("フォルダの大きさと整理候補を集計します。ホーム全体のスキャンには数分かかることがあります。")
                 } actions: {
+                    if let previous = disk.lastMovedRoot, previous != home {
+                        Button("前の場所を再スキャン") { model.scanDisk(previous) }
+                            .help(previous.path)
+                    }
                     Button("フォルダを選択…", action: chooseRoot)
                     Button("ホームをスキャン") { model.scanDisk(home) }
                         .buttonStyle(.borderedProminent)
@@ -46,7 +52,7 @@ struct DiskUsageView: View {
         }
         .frame(minWidth: 940, minHeight: 550)
         .toolbar {
-            if let report = disk.report, disk.scanningRoot == nil {
+            if let report = disk.report, disk.scanningRoot == nil, !disk.isMoving {
                 ToolbarItemGroup {
                     Menu("場所を変更", systemImage: "folder") {
                         Button("ホームをスキャン") { model.scanDisk(home) }
@@ -123,7 +129,7 @@ private struct DiskReportView: View {
             HSplitView {
                 DiskExplorerView(model: model, report: report, trail: $trail)
                     .frame(minWidth: 520)
-                DiskCandidatesView(report: report, selected: $selected, reveal: reveal)
+                DiskCandidatesView(model: model, report: report, selected: $selected, reveal: reveal)
                     .frame(minWidth: 340, idealWidth: 380, maxWidth: 420)
             }
             if report.skippedCount > 0 {
