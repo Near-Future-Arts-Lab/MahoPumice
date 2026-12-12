@@ -1,0 +1,110 @@
+import SwiftUI
+
+struct DevelopmentView: View {
+    let model: DevelopmentModel
+    @State private var selection = Set<String>()
+    @State private var pending: [DevelopmentItem] = []
+    @State private var confirming = false
+    @State private var results: [String] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("開発環境").font(.title2.bold())
+                Spacer()
+                if model.isBusy { ProgressView().controlSize(.small) }
+                Button("更新", systemImage: "arrow.clockwise") {
+                    Task { await model.refresh() }
+                }
+                .disabled(model.isBusy)
+            }
+            Text("種類ごとに稼働時間の長い順で表示します。使っていないことを確認して、停止するものを選んでください。")
+                .foregroundStyle(.secondary)
+            if model.items.isEmpty {
+                ContentUnavailableView(model.isBusy ? "開発環境を確認中…" : "停止候補がありません",
+                                       systemImage: "terminal")
+            } else {
+                List {
+                    ForEach(DevelopmentItem.Kind.allCases, id: \.self) { kind in
+                        let items = model.items.filter { $0.kind == kind }
+                        if !items.isEmpty {
+                            Section(kind.rawValue) {
+                                ForEach(items) { item in
+                                    Toggle(isOn: selected(item)) { row(item) }
+                                        .toggleStyle(.checkbox)
+                                }
+                            }
+                        }
+                    }
+                }
+                .listStyle(.inset)
+                .disabled(model.isBusy)
+            }
+            ForEach(model.warnings, id: \.self) { warning in
+                Label(warning, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.secondary)
+            }
+            if !results.isEmpty {
+                HStack(alignment: .top) {
+                    ScrollView {
+                        Text(results.joined(separator: "\n")).frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                    }.frame(maxHeight: 76)
+                    Button("閉じる", systemImage: "xmark.circle") { results = [] }
+                        .labelStyle(.iconOnly).buttonStyle(.plain)
+                }
+            }
+            Divider()
+            HStack {
+                Text("自分の開発用ランタイムの TCP 待受、ローカル Docker、起動中のシミュレータが対象です。")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("選択した \(selection.count) 件を停止…") {
+                    pending = model.items.filter { selection.contains($0.id) }
+                    confirming = !pending.isEmpty
+                }
+                .disabled(selection.isEmpty || model.isBusy)
+            }
+        }
+        .padding(20)
+        .task { await model.refresh() }
+        .onChange(of: model.items.map(\.id)) { _, ids in selection.formIntersection(ids) }
+        .sheet(isPresented: $confirming) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("\(pending.count) 件の開発環境を停止しますか？").font(.headline)
+                Text("接続中の処理や保存していない作業が失われることがあります。再起動した対象は停止しません。")
+                    .fixedSize(horizontal: false, vertical: true)
+                List(pending) { item in row(item) }
+                HStack {
+                    Spacer()
+                    Button("キャンセル", role: .cancel) { confirming = false }
+                        .keyboardShortcut(.cancelAction)
+                    Button("停止を要求", role: .destructive) {
+                        let targets = pending
+                        confirming = false
+                        selection.removeAll()
+                        results = []
+                        Task { results = await model.stop(targets) }
+                    }
+                    .disabled(model.isBusy)
+                }
+            }
+            .padding(20)
+            .frame(width: 570, height: 360)
+        }
+    }
+
+    private func selected(_ item: DevelopmentItem) -> Binding<Bool> {
+        Binding(get: { selection.contains(item.id) }, set: { enabled in
+            if enabled { selection.insert(item.id) } else { selection.remove(item.id) }
+        })
+    }
+
+    private func row(_ item: DevelopmentItem) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(item.title).fontWeight(.medium).monospacedDigit()
+            Text(item.detail).font(.callout).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 5)
+        .help(item.startedAt.formatted(date: .abbreviated, time: .standard) + " に起動")
+    }
+}
