@@ -26,9 +26,8 @@ struct MenuContentView: View {
         .disabled(model.isScanning || model.isCleaningUp)
         .keyboardShortcut("r")
 
-        Button("除外一覧…") { open(WindowID.list) }
+        Button("除外管理…") { open(WindowID.exclusions) }
             .keyboardShortcut("l")
-        Button("システム設定の除外…") { open(WindowID.systemExclusions) }
         Button("設定…") { open(WindowID.settings) }
             .keyboardShortcut(",")
 

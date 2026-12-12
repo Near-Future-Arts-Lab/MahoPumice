@@ -260,7 +260,7 @@ private struct PermissionSettingsView: View {
                 NSWorkspace.shared.open(Self.fullDiskAccessURL)
             }
         case .active:
-            Text("node_modules などを Spotlight の除外リストに入れています。システム設定から手で入れた除外は、「システム設定の除外」で外すとき以外は触りません。")
+            Text("node_modules などを Spotlight の除外リストに入れています。システム設定から手動で入れた除外は、「除外管理」で「システム設定」に切り替えて解除できます。")
                 .font(.caption)
         case .failed(let message):
             Text(message)

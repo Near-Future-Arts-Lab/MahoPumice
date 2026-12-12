@@ -4,33 +4,35 @@ import SwiftUI
 
 struct ExclusionListView: View {
     let model: AppModel
+    let filterText: String
     @State private var sortOrder = [KeyPathComparator(\ExclusionRecord.excludedAt, order: .reverse)]
-    @State private var filterText = ""
 
     var body: some View {
+        let records = model.data.records.filter { matches($0.path) }
+        let ignored = model.data.ignored.filter { matches($0.path) }
         VStack(alignment: .leading, spacing: 12) {
-            header
-            recordTable
-            if !model.data.ignored.isEmpty {
-                ignoredSection
+            header(records)
+            Text("Time Machine のバックアップから除外したフォルダです。名前が「.」で始まらないフォルダは Spotlight の除外対象にもなります。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            recordTable(records)
+            if !ignored.isEmpty {
+                ignoredSection(ignored)
             }
-            ErrorListView(errors: model.errors)
         }
-        .padding()
-        .frame(minWidth: 760, minHeight: 420)
-        .disabled(model.isCleaningUp)
     }
 
-    private var header: some View {
+    private func matches(_ path: String) -> Bool {
+        filterText.isEmpty || path.localizedCaseInsensitiveContains(filterText)
+    }
+
+    private func header(_ records: [ExclusionRecord]) -> some View {
         HStack {
-            Text("\(model.data.records.count) 件を除外中")
+            Text(filterText.isEmpty ? "\(records.count) 件を除外中" : "\(records.count) 件を表示")
                 .font(.headline)
-            Text(kindCounts)
+            Text(kindCounts(records))
                 .foregroundStyle(.secondary)
             Spacer()
-            TextField("パスで絞り込み", text: $filterText)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 200)
             Button("フォルダを手動で追加…", action: chooseFolders)
                 .disabled(model.isScanning)
             Button(model.isScanning ? "探しています…" : "今すぐ探す") {
@@ -40,23 +42,16 @@ struct ExclusionListView: View {
         }
     }
 
-    private var kindCounts: String {
+    private func kindCounts(_ records: [ExclusionRecord]) -> String {
         ExclusionKind.allCases
-            .map { kind in "\(kind.label) \(model.data.records.filter { $0.kind == kind }.count)" }
+            .map { kind in "\(kind.label) \(records.filter { $0.kind == kind }.count)" }
             .joined(separator: " / ")
     }
 
-    private var visibleRecords: [ExclusionRecord] {
-        let filtered = filterText.isEmpty
-            ? model.data.records
-            : model.data.records.filter { $0.path.localizedCaseInsensitiveContains(filterText) }
-        return filtered.sorted(using: sortOrder)
-    }
-
-    private var recordTable: some View {
-        Table(visibleRecords, sortOrder: $sortOrder) {
+    private func recordTable(_ records: [ExclusionRecord]) -> some View {
+        Table(records.sorted(using: sortOrder), sortOrder: $sortOrder) {
             TableColumn("名前", value: \.name)
-                .width(min: 90, ideal: 110)
+                .width(min: 90, ideal: 110, max: 150)
             TableColumn("パス", value: \.path) { record in
                 Text(record.path.abbreviatedPath)
                     .help(record.path)
@@ -75,7 +70,7 @@ struct ExclusionListView: View {
             TableColumn("日時", value: \.excludedAt) { record in
                 Text(record.excludedAt.formatted(date: .numeric, time: .shortened))
             }
-            .width(min: 110, ideal: 130)
+            .width(min: 110, ideal: 130, max: 150)
             TableColumn("") { record in
                 HStack {
                     Button("Finder") {
@@ -91,14 +86,14 @@ struct ExclusionListView: View {
         }
     }
 
-    private var ignoredSection: some View {
+    private func ignoredSection(_ ignored: [IgnoredFolder]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("自動で除外しないフォルダ（\(model.data.ignored.count) 件）")
+            Text("自動で除外しないフォルダ（\(ignored.count) 件）")
                 .font(.headline)
             Text("解除したフォルダです。「元に戻す」で、もう一度除外します。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            List(model.data.ignored) { folder in
+            List(ignored) { folder in
                 HStack {
                     Text(folder.path.abbreviatedPath)
                         .truncationMode(.middle)

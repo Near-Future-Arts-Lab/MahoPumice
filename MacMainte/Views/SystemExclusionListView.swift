@@ -4,10 +4,10 @@ import SwiftUI
 /// システム設定の Spotlight（検索のプライバシー）と Time Machine（バックアップから除外する項目）に入っている除外
 struct SystemExclusionListView: View {
     let model: AppModel
+    let filterText: String
     @Environment(\.openWindow) private var openWindow
     @State private var sortOrder = [KeyPathComparator(\SystemExclusionEntry.path)]
     @State private var selection: Set<SystemExclusionEntry.ID> = []
-    @State private var filterText = ""
     /// nil のときはすべての種類を出す
     @State private var kindFilter: SystemExclusionEntry.Kind?
     @State private var isConfirmingRemoval = false
@@ -18,20 +18,20 @@ struct SystemExclusionListView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            Text("システム設定などで入れた除外です。このアプリが付けた除外は含みません。「見つかりません」は、その場所に何もないため除外が効いていないものです。ファイルやフォルダをこのウインドウにドラッグすると、追加の画面が開きます。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
             if isHelperActive {
+                Text("ここで追加した除外は、MacMainte の「すべて外す」を実行しても残ります。ファイルやフォルダを一覧にドラッグして追加できます。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 entryTable
             } else {
                 unavailableNotice
             }
-            ErrorListView(errors: model.errors)
         }
-        .padding()
-        .frame(minWidth: 760, minHeight: 420)
-        .disabled(model.isCleaningUp)
-        .task { await model.refreshSystemExclusions() }
+        .task {
+            if !model.isUpdatingSystemExclusions {
+                await model.refreshSystemExclusions()
+            }
+        }
         // 一覧にドラッグしたものは、追加用のシートに並べてから追加する
         .dropDestination(for: URL.self) { urls, _ in
             guard isHelperActive, !model.isUpdatingSystemExclusions, !model.isCleaningUp else { return false }
@@ -49,49 +49,48 @@ struct SystemExclusionListView: View {
                 Task { await model.removeSystemExclusions(entries) }
             }
         } message: {
-            Text("Spotlight の検索と Time Machine のバックアップの対象に戻ります。Spotlight はしばらく読み込み直しで負荷が上がり、Time Machine は次のバックアップが大きくなることがあります。「このアプリ」が除外中のものは、このアプリの除外として残ります。")
+            Text("選んだ項目をシステム設定の除外から外します。Spotlight の再読み込みで負荷が上がったり、Time Machine の次のバックアップが大きくなったりすることがあります。MacMainte でも除外している項目は、そちらの除外が残ります。")
         }
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("\(visibleEntries.count) 件を表示")
-                    .font(.headline)
-                Spacer()
-                Button("読み直す") {
-                    Task { await model.refreshSystemExclusions() }
-                }
-                .disabled(model.isUpdatingSystemExclusions)
-                Button("追加…") { isAddSheetPresented = true }
-                    .disabled(!isHelperActive || model.isUpdatingSystemExclusions)
-                Button("選んだ除外を外す…") { isConfirmingRemoval = true }
-                    .disabled(selectedEntries.isEmpty || model.isUpdatingSystemExclusions)
-            }
-            HStack {
+        HStack {
+            if isHelperActive {
+                let entries = matchingEntries
                 Picker("種類", selection: $kindFilter) {
-                    Text("すべて（\(model.systemExclusions.count)）")
+                    Text("すべて（\(entries.count)）")
                         .tag(SystemExclusionEntry.Kind?.none)
                     ForEach([SystemExclusionEntry.Kind.spotlight, .timeMachine], id: \.self) { kind in
-                        Text("\(kind.label)（\(model.systemExclusions.filter { $0.kind == kind }.count)）")
+                        Text("\(kind.label)（\(entries.filter { $0.kind == kind }.count)）")
                             .tag(Optional(kind))
                     }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .fixedSize()
-                Spacer()
-                TextField("パスで絞り込み", text: $filterText)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 200)
+            } else {
+                Text(model.spotlightState.summary)
+                    .font(.headline)
             }
+            Spacer()
+            Button("読み直す") {
+                Task { await model.refreshSystemExclusions() }
+            }
+            .disabled(model.isUpdatingSystemExclusions)
+            Button("追加…") { isAddSheetPresented = true }
+                .disabled(!isHelperActive || model.isUpdatingSystemExclusions)
+            Button("選んだ除外を外す…") { isConfirmingRemoval = true }
+                .disabled(!isHelperActive || selectedEntries.isEmpty || model.isUpdatingSystemExclusions)
         }
     }
 
+    private var matchingEntries: [SystemExclusionEntry] {
+        model.systemExclusions.filter { filterText.isEmpty || $0.path.localizedCaseInsensitiveContains(filterText) }
+    }
+
     private var visibleEntries: [SystemExclusionEntry] {
-        model.systemExclusions
+        matchingEntries
             .filter { entry in kindFilter.map { entry.kind == $0 } ?? true }
-            .filter { filterText.isEmpty || $0.path.localizedCaseInsensitiveContains(filterText) }
             .sorted(using: sortOrder)
     }
 
@@ -121,13 +120,14 @@ struct SystemExclusionListView: View {
             TableColumn("状態", value: \.existenceLabel) { entry in
                 Text(entry.existenceLabel)
                     .foregroundStyle(.secondary)
+                    .help(entry.exists ? "" : "この場所にファイルやフォルダがないため、除外は効いていません")
             }
-            .width(80)
-            TableColumn("このアプリ") { entry in
+            .width(100)
+            TableColumn("MacMainte") { entry in
                 Text(appExcludedPaths.contains(entry.path) ? "除外中" : "")
                     .foregroundStyle(.secondary)
             }
-            .width(64)
+            .width(80)
             TableColumn("") { entry in
                 Button("Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: entry.path)])
@@ -150,7 +150,6 @@ struct SystemExclusionListView: View {
 
     private var unavailableNotice: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(model.spotlightState.summary)
             Text("システム設定の除外を読むには、補助プログラムが使える状態になっている必要があります。設定の「権限」タブで確認してください。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
