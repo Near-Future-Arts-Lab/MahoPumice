@@ -13,7 +13,7 @@ public struct DiskUsageScanner: Sendable {
     private let minimumCandidateBytes: Int64
 
     public init(home: String = NSHomeDirectory(), minimumCandidateBytes: Int64 = 50 * 1024 * 1024) {
-        self.home = home
+        self.home = URL(fileURLWithPath: home, isDirectory: true).standardizedFileURL.path
         self.minimumCandidateBytes = minimumCandidateBytes
     }
 

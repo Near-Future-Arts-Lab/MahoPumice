@@ -28,6 +28,8 @@ struct MenuContentView: View {
 
         Button("除外管理…") { open(WindowID.exclusions) }
             .keyboardShortcut("l")
+        Button("ディスク使用量…") { open(WindowID.disk) }
+            .keyboardShortcut("d")
         Button("設定…") { open(WindowID.settings) }
             .keyboardShortcut(",")
 

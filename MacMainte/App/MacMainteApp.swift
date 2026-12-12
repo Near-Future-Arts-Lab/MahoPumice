@@ -3,6 +3,7 @@ import SwiftUI
 
 enum WindowID {
     static let exclusions = "exclusion-list"
+    static let disk = "disk-usage"
     static let settings = "settings"
 }
 
@@ -22,6 +23,12 @@ struct MacMainteApp: App {
         }
         .defaultLaunchBehavior(.suppressed)
         .defaultSize(width: 900, height: 560)
+
+        Window("ディスク使用量", id: WindowID.disk) {
+            DiskUsageView(model: appDelegate.model)
+        }
+        .defaultLaunchBehavior(.suppressed)
+        .defaultSize(width: 1120, height: 700)
 
         Window("MacMainte の設定", id: WindowID.settings) {
             SettingsView(model: appDelegate.model)

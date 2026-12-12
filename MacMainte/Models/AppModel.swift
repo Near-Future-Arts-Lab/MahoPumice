@@ -8,6 +8,7 @@ import ServiceManagement
 @Observable
 @MainActor
 final class AppModel {
+    let disk = DiskUsageModel()
     private(set) var data: AppData
     private(set) var isScanning = false
     private(set) var isCleaningUp = false
