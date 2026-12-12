@@ -3,6 +3,7 @@ import SwiftUI
 
 enum WindowID {
     static let list = "exclusion-list"
+    static let systemExclusions = "system-exclusions"
     static let settings = "settings"
 }
 
@@ -22,6 +23,12 @@ struct MacMainteApp: App {
         }
         .defaultLaunchBehavior(.suppressed)
         .defaultSize(width: 900, height: 560)
+
+        Window("システム設定の除外", id: WindowID.systemExclusions) {
+            SystemExclusionListView(model: appDelegate.model)
+        }
+        .defaultLaunchBehavior(.suppressed)
+        .defaultSize(width: 860, height: 560)
 
         Window("MacMainte の設定", id: WindowID.settings) {
             SettingsView(model: appDelegate.model)

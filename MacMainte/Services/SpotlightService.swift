@@ -77,6 +77,27 @@ struct SpotlightService {
         }
     }
 
+    /// システム設定などで入れた除外。補助プログラムが使える状態のときだけ呼ぶ
+    func fetchSystemExclusions() async throws -> SystemExclusions {
+        try await call { proxy, reply in proxy.fetchSystemExclusions(withReply: reply) }
+    }
+
+    func removeSpotlightUserExclusions(_ paths: [String]) async throws -> ExclusionUpdateResult {
+        try await call { proxy, reply in proxy.removeSpotlightUserExclusions(paths, withReply: reply) }
+    }
+
+    func removeTimeMachinePathExclusions(_ paths: [String]) async throws -> ExclusionUpdateResult {
+        try await call { proxy, reply in proxy.removeTimeMachinePathExclusions(paths, withReply: reply) }
+    }
+
+    func addSpotlightUserExclusions(_ paths: [String]) async throws -> ExclusionUpdateResult {
+        try await call { proxy, reply in proxy.addSpotlightUserExclusions(paths, withReply: reply) }
+    }
+
+    func addTimeMachinePathExclusions(_ paths: [String]) async throws -> ExclusionUpdateResult {
+        try await call { proxy, reply in proxy.addTimeMachinePathExclusions(paths, withReply: reply) }
+    }
+
     private func call<Value: Decodable & Sendable>(
         _ body: @escaping (SpotlightHelperProtocol, @escaping @Sendable (Data?, String?) -> Void) -> Void
     ) async throws -> Value {

@@ -44,20 +44,64 @@ public struct SpotlightConfigurationFile: Sendable {
         let plan = SpotlightExclusionPlanner.plan(current: current, previouslyManaged: previouslyManaged, desired: desired)
 
         if plan.changed {
-            try backUpConfiguration(now: now)
             configuration[Self.exclusionsKey] = plan.exclusions
-            let data = try PropertyListSerialization.data(fromPropertyList: configuration, format: format, options: 0)
-            try replaceConfiguration(with: data)
-
-            let (written, _) = try readConfiguration()
-            guard written[Self.exclusionsKey] as? [String] == plan.exclusions else {
-                throw SpotlightConfigurationError.verificationFailed
-            }
+            try write(configuration, format: format, now: now)
         }
         if plan.managed != previouslyManaged {
             try saveManaged(plan.managed)
         }
         return plan
+    }
+
+    /// 除外リストのうち、アプリが管理していないもの（システム設定から入れたものなど）
+    public func userExclusions() throws -> [String] {
+        let (configuration, _) = try readConfiguration()
+        let managed = managedPaths()
+        return (configuration[Self.exclusionsKey] as? [String] ?? []).filter { !managed.contains($0) }
+    }
+
+    /// 利用者が入れた除外のうち paths にあるものを外し、外したパスを返す。
+    /// アプリが管理しているものは、指定されても外さない（次の同期で入れ直されるため）
+    public func removeUserExclusions(_ paths: Set<String>, now: Date) throws -> [String] {
+        var (configuration, format) = try readConfiguration()
+        let current = configuration[Self.exclusionsKey] as? [String] ?? []
+        let pathsToRemove = Set(current).intersection(paths).subtracting(managedPaths())
+        guard !pathsToRemove.isEmpty else { return [] }
+
+        configuration[Self.exclusionsKey] = current.filter { !pathsToRemove.contains($0) }
+        try write(configuration, format: format, now: now)
+        return pathsToRemove.sorted()
+    }
+
+    /// paths を利用者の除外として入れ、利用者の除外になったパスを返す。
+    /// アプリが管理しているものは管理から外す（アプリの除外を解除しても、利用者の除外として残すため）
+    public func addUserExclusions(_ paths: Set<String>, now: Date) throws -> [String] {
+        var (configuration, format) = try readConfiguration()
+        let current = configuration[Self.exclusionsKey] as? [String] ?? []
+        let pathsToAdd = paths.subtracting(current)
+        let managed = managedPaths()
+        let pathsToTakeOver = managed.intersection(paths)
+
+        if !pathsToAdd.isEmpty {
+            configuration[Self.exclusionsKey] = current + pathsToAdd.sorted()
+            try write(configuration, format: format, now: now)
+        }
+        if !pathsToTakeOver.isEmpty {
+            try saveManaged(managed.subtracting(pathsToTakeOver))
+        }
+        return pathsToAdd.union(pathsToTakeOver).sorted()
+    }
+
+    /// バックアップを取ってから書き換え、書いた内容を読み直して確かめる
+    private func write(_ configuration: [String: Any], format: PropertyListSerialization.PropertyListFormat, now: Date) throws {
+        try backUpConfiguration(now: now)
+        let data = try PropertyListSerialization.data(fromPropertyList: configuration, format: format, options: 0)
+        try replaceConfiguration(with: data)
+
+        let (written, _) = try readConfiguration()
+        guard written[Self.exclusionsKey] as? [String] == configuration[Self.exclusionsKey] as? [String] else {
+            throw SpotlightConfigurationError.verificationFailed
+        }
     }
 
     private func readConfiguration() throws -> ([String: Any], PropertyListSerialization.PropertyListFormat) {

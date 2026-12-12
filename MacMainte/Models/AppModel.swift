@@ -17,6 +17,10 @@ final class AppModel {
     private(set) var spotlightState: SpotlightState = .notRegistered
     private(set) var isLoginItemEnabled = false
     private(set) var processLoad: ProcessLoadState = .measuring
+    /// システム設定などで入れた除外。補助プログラムが使えないときは空
+    private(set) var systemExclusions: [SystemExclusionEntry] = []
+    /// システム設定の除外を読んでいる、または外している途中
+    private(set) var isUpdatingSystemExclusions = false
 
     @ObservationIgnored private let store = StateStore()
     @ObservationIgnored private let scheduler = ScanScheduler()
@@ -296,6 +300,81 @@ final class AppModel {
     func syncSpotlight() async {
         let paths = data.records.filter(\.isSpotlightTarget).map(\.path)
         spotlightState = await spotlight.sync(paths: paths)
+    }
+
+    // MARK: - システム設定の除外
+
+    /// 読めなかったときは、理由を errors に足す
+    func refreshSystemExclusions() async {
+        isUpdatingSystemExclusions = true
+        defer { isUpdatingSystemExclusions = false }
+        await loadSystemExclusions()
+    }
+
+    /// 選んだ除外を外す。外すと Spotlight の検索と Time Machine のバックアップの対象に戻る
+    func removeSystemExclusions(_ entries: [SystemExclusionEntry]) async {
+        isUpdatingSystemExclusions = true
+        defer { isUpdatingSystemExclusions = false }
+
+        var failures: [String] = []
+        let spotlightPaths = entries.filter { $0.kind == .spotlight }.map(\.path)
+        let timeMachinePaths = entries.filter { $0.kind == .timeMachine }.map(\.path)
+        if !spotlightPaths.isEmpty {
+            do {
+                failures += try await spotlight.removeSpotlightUserExclusions(spotlightPaths).failures
+            } catch {
+                failures.append("Spotlight の除外を外せませんでした: \(error.localizedDescription)")
+            }
+            // このアプリでも除外しているものは、アプリの管理分として入れ直す
+            await syncSpotlight()
+        }
+        if !timeMachinePaths.isEmpty {
+            do {
+                failures += try await spotlight.removeTimeMachinePathExclusions(timeMachinePaths).failures
+            } catch {
+                failures.append("Time Machine の除外を外せませんでした: \(error.localizedDescription)")
+            }
+        }
+        errors = failures
+        await loadSystemExclusions()
+    }
+
+    /// システム設定から入れたのと同じ除外として追加する（フォルダだけを Spotlight に渡すのは呼び出し側で行う）
+    func addSystemExclusions(spotlightPaths: [String], timeMachinePaths: [String]) async {
+        isUpdatingSystemExclusions = true
+        defer { isUpdatingSystemExclusions = false }
+
+        var failures: [String] = []
+        if !spotlightPaths.isEmpty {
+            do {
+                failures += try await spotlight.addSpotlightUserExclusions(spotlightPaths).failures
+            } catch {
+                failures.append("Spotlight の除外に入れられませんでした: \(error.localizedDescription)")
+            }
+        }
+        if !timeMachinePaths.isEmpty {
+            do {
+                failures += try await spotlight.addTimeMachinePathExclusions(timeMachinePaths).failures
+            } catch {
+                failures.append("Time Machine の除外に入れられませんでした: \(error.localizedDescription)")
+            }
+        }
+        errors = failures
+        await loadSystemExclusions()
+    }
+
+    private func loadSystemExclusions() async {
+        await refreshSpotlightState()
+        guard case .active = spotlightState else {
+            systemExclusions = []
+            return
+        }
+        do {
+            systemExclusions = SystemExclusionEntry.entries(from: try await spotlight.fetchSystemExclusions())
+        } catch {
+            systemExclusions = []
+            errors.append("システム設定の除外を読めませんでした: \(error.localizedDescription)")
+        }
     }
 
     // MARK: - 保存

@@ -28,6 +28,7 @@ struct MenuContentView: View {
 
         Button("除外一覧…") { open(WindowID.list) }
             .keyboardShortcut("l")
+        Button("システム設定の除外…") { open(WindowID.systemExclusions) }
         Button("設定…") { open(WindowID.settings) }
             .keyboardShortcut(",")
 

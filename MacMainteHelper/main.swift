@@ -4,7 +4,7 @@ import os
 import Security
 import Synchronization
 
-// root で動き、Spotlight の除外リストの書き換えと Spotlight の再起動だけを受け持つ
+// root で動き、Spotlight と Time Machine の除外リストの書き換えと Spotlight の再起動だけを受け持つ
 
 enum HelperEnvironment {
     static let logger = Logger(subsystem: HelperConstants.machServiceName, category: "helper")
@@ -26,6 +26,46 @@ enum HelperEnvironment {
               let dictionary = information as? [String: Any]
         else { return nil }
         return dictionary[kSecCodeInfoTeamIdentifier as String] as? String
+    }
+}
+
+/// システム設定の「バックアップから除外する項目」は /Library/Preferences/com.apple.TimeMachine.plist の SkipPaths にある
+enum TimeMachinePreferences {
+    // CFString は Sendable ではないので、static には String で持ち、使うときに変換する
+    private static var domain: CFString { "com.apple.TimeMachine" as CFString }
+    private static var skipPathsKey: CFString { "SkipPaths" as CFString }
+
+    static func skipPaths() -> [String] {
+        // tmutil など別のプロセスが書き換えたあとでも、最新の値を読む
+        CFPreferencesSynchronize(domain, kCFPreferencesAnyUser, kCFPreferencesAnyHost)
+        return CFPreferencesCopyValue(skipPathsKey, domain, kCFPreferencesAnyUser, kCFPreferencesAnyHost) as? [String] ?? []
+    }
+
+    /// tmutil はその場所に何もないと除外を外せないので、そういうものは一覧から直接消す
+    static func removeFromSkipPaths(_ paths: Set<String>) -> Bool {
+        let remaining = skipPaths().filter { !paths.contains($0) }
+        CFPreferencesSetValue(skipPathsKey, remaining as CFArray, domain, kCFPreferencesAnyUser, kCFPreferencesAnyHost)
+        return CFPreferencesSynchronize(domain, kCFPreferencesAnyUser, kCFPreferencesAnyHost)
+    }
+
+    /// パスで指定した除外を入れる（addexclusion）か外す（removeexclusion）。失敗したときは理由を返す
+    static func changeExclusionWithTmutil(_ verb: String, _ path: String) -> String? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tmutil")
+        process.arguments = [verb, "-p", path]
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = output
+        do {
+            try process.run()
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            guard process.terminationStatus != 0 else { return nil }
+            let message = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            return message.isEmpty ? "tmutil が終了コード \(process.terminationStatus) で失敗しました" : message
+        } catch {
+            return error.localizedDescription
+        }
     }
 }
 
@@ -59,10 +99,8 @@ final class SpotlightHelper: NSObject, SpotlightHelperProtocol {
         IdleExit.schedule(on: Self.queue)
         Self.queue.async {
             defer { IdleExit.schedule(on: Self.queue) }
-            // 外から来る値なので、絶対パスで . や .. を含まないものだけを受け付ける
-            let invalid = paths.filter { !$0.hasPrefix("/") || ($0 as NSString).standardizingPath != $0 || $0.contains("\n") }
-            guard invalid.isEmpty else {
-                reply(nil, "不正なパスが含まれています: \(invalid.prefix(3).joined(separator: ", "))")
+            if let message = Self.invalidPathsMessage(paths) {
+                reply(nil, message)
                 return
             }
             do {
@@ -98,6 +136,148 @@ final class SpotlightHelper: NSObject, SpotlightHelperProtocol {
                 reply(nil, error.localizedDescription)
             }
         }
+    }
+
+    func fetchSystemExclusions(withReply reply: @escaping @Sendable (Data?, String?) -> Void) {
+        IdleExit.schedule(on: Self.queue)
+        Self.queue.async {
+            defer { IdleExit.schedule(on: Self.queue) }
+            do {
+                let exclusions = SystemExclusions(
+                    spotlight: try HelperEnvironment.configurationFile.userExclusions(),
+                    timeMachine: TimeMachinePreferences.skipPaths()
+                )
+                reply(try JSONEncoder().encode(exclusions), nil)
+            } catch {
+                reply(nil, Self.message(for: error))
+            }
+        }
+    }
+
+    func removeSpotlightUserExclusions(_ paths: [String], withReply reply: @escaping @Sendable (Data?, String?) -> Void) {
+        IdleExit.schedule(on: Self.queue)
+        Self.queue.async {
+            defer { IdleExit.schedule(on: Self.queue) }
+            // 除外リストにあるものと一致したものしか消さないので、パスの形は確かめなくてよい
+            do {
+                let removed = try HelperEnvironment.configurationFile.removeUserExclusions(Set(paths), now: Date())
+                if !removed.isEmpty {
+                    _ = Self.restartSpotlight()
+                }
+                HelperEnvironment.logger.info("システム設定の Spotlight 除外を \(removed.count) 件外しました")
+                let missed = Set(paths).subtracting(removed).sorted()
+                let result = ExclusionUpdateResult(
+                    updated: removed,
+                    failures: missed.map { "\($0): Spotlight の除外リストにないか、このアプリが管理しています" }
+                )
+                reply(try JSONEncoder().encode(result), nil)
+            } catch {
+                HelperEnvironment.logger.error("Spotlight 除外を外せませんでした: \(String(describing: error), privacy: .public)")
+                reply(nil, Self.message(for: error))
+            }
+        }
+    }
+
+    func removeTimeMachinePathExclusions(_ paths: [String], withReply reply: @escaping @Sendable (Data?, String?) -> Void) {
+        IdleExit.schedule(on: Self.queue)
+        Self.queue.async {
+            defer { IdleExit.schedule(on: Self.queue) }
+            // root で tmutil に渡すので、いま一覧にあるものだけを受け付ける
+            let listed = Set(TimeMachinePreferences.skipPaths())
+            var failures: [String] = []
+            var attempted: [String] = []
+            var missingPaths: Set<String> = []
+            for path in Set(paths).sorted() {
+                guard listed.contains(path) else {
+                    failures.append("\(path): Time Machine の除外リストにありません")
+                    continue
+                }
+                if path.hasPrefix("/"), FileManager.default.fileExists(atPath: path) {
+                    if let message = TimeMachinePreferences.changeExclusionWithTmutil("removeexclusion", path) {
+                        failures.append("\(path): \(message)")
+                        continue
+                    }
+                } else {
+                    missingPaths.insert(path)
+                }
+                attempted.append(path)
+            }
+            if !missingPaths.isEmpty, !TimeMachinePreferences.removeFromSkipPaths(missingPaths) {
+                HelperEnvironment.logger.error("Time Machine の設定に書き込めませんでした")
+            }
+
+            // 外せたかどうかは、一覧を読み直して確かめる
+            let remaining = Set(TimeMachinePreferences.skipPaths())
+            let removed = attempted.filter { !remaining.contains($0) }
+            failures += attempted.filter { remaining.contains($0) }.map { "\($0): 外したはずですが、Time Machine の除外リストに残っています" }
+            HelperEnvironment.logger.info("Time Machine のパス除外を \(removed.count) 件外しました")
+            do {
+                reply(try JSONEncoder().encode(ExclusionUpdateResult(updated: removed, failures: failures)), nil)
+            } catch {
+                reply(nil, error.localizedDescription)
+            }
+        }
+    }
+
+    func addSpotlightUserExclusions(_ paths: [String], withReply reply: @escaping @Sendable (Data?, String?) -> Void) {
+        IdleExit.schedule(on: Self.queue)
+        Self.queue.async {
+            defer { IdleExit.schedule(on: Self.queue) }
+            if let message = Self.invalidPathsMessage(paths) {
+                reply(nil, message)
+                return
+            }
+            do {
+                let added = try HelperEnvironment.configurationFile.addUserExclusions(Set(paths), now: Date())
+                if !added.isEmpty {
+                    _ = Self.restartSpotlight()
+                }
+                HelperEnvironment.logger.info("Spotlight 除外を利用者の除外として \(added.count) 件入れました")
+                reply(try JSONEncoder().encode(ExclusionUpdateResult(updated: added, failures: [])), nil)
+            } catch {
+                HelperEnvironment.logger.error("Spotlight 除外を入れられませんでした: \(String(describing: error), privacy: .public)")
+                reply(nil, Self.message(for: error))
+            }
+        }
+    }
+
+    func addTimeMachinePathExclusions(_ paths: [String], withReply reply: @escaping @Sendable (Data?, String?) -> Void) {
+        IdleExit.schedule(on: Self.queue)
+        Self.queue.async {
+            defer { IdleExit.schedule(on: Self.queue) }
+            if let message = Self.invalidPathsMessage(paths) {
+                reply(nil, message)
+                return
+            }
+            // すでに一覧にあるものは何もしない
+            let listed = Set(TimeMachinePreferences.skipPaths())
+            var failures: [String] = []
+            var attempted: [String] = []
+            for path in Set(paths).subtracting(listed).sorted() {
+                if let message = TimeMachinePreferences.changeExclusionWithTmutil("addexclusion", path) {
+                    failures.append("\(path): \(message)")
+                } else {
+                    attempted.append(path)
+                }
+            }
+
+            // 入ったかどうかは、一覧を読み直して確かめる
+            let current = Set(TimeMachinePreferences.skipPaths())
+            let added = attempted.filter { current.contains($0) }
+            failures += attempted.filter { !current.contains($0) }.map { "\($0): 追加したはずですが、Time Machine の除外リストにありません" }
+            HelperEnvironment.logger.info("Time Machine のパス除外を \(added.count) 件入れました")
+            do {
+                reply(try JSONEncoder().encode(ExclusionUpdateResult(updated: added, failures: failures)), nil)
+            } catch {
+                reply(nil, error.localizedDescription)
+            }
+        }
+    }
+
+    /// 外から来る値なので、絶対パスで . や .. を含まないものだけを受け付ける。不正なものがあれば理由を返す
+    private static func invalidPathsMessage(_ paths: [String]) -> String? {
+        let invalid = paths.filter { !$0.hasPrefix("/") || ($0 as NSString).standardizingPath != $0 || $0.contains("\n") }
+        return invalid.isEmpty ? nil : "不正なパスが含まれています: \(invalid.prefix(3).joined(separator: ", "))"
     }
 
     /// launchctl kickstart は SIP で拒否されるので、mds を止めて launchd に起動し直させる

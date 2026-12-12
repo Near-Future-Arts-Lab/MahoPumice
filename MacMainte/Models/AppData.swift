@@ -62,6 +62,40 @@ enum SpotlightState: Equatable, Sendable {
     }
 }
 
+/// システム設定などで入れた除外1件（このアプリが付けたものは含まない）
+struct SystemExclusionEntry: Identifiable, Equatable, Sendable {
+    enum Kind: String, Sendable {
+        case spotlight
+        case timeMachine
+
+        var label: String {
+            switch self {
+            case .spotlight: "Spotlight"
+            case .timeMachine: "Time Machine"
+            }
+        }
+    }
+
+    var kind: Kind
+    var path: String
+    /// その場所にファイルやフォルダがあるか（ないものは除外が効いていない）
+    var exists: Bool
+
+    var id: String { Self.id(kind: kind, path: path) }
+
+    /// 同じパスが Spotlight と Time Machine の両方にあっても区別できるよう、種類も含める
+    static func id(kind: Kind, path: String) -> String { "\(kind.rawValue):\(path)" }
+    var kindLabel: String { kind.label }
+    var existenceLabel: String { exists ? "" : "見つかりません" }
+
+    static func entries(from exclusions: SystemExclusions) -> [SystemExclusionEntry] {
+        let fileManager = FileManager.default
+        let spotlight = exclusions.spotlight.map { SystemExclusionEntry(kind: .spotlight, path: $0, exists: fileManager.fileExists(atPath: $0)) }
+        let timeMachine = exclusions.timeMachine.map { SystemExclusionEntry(kind: .timeMachine, path: $0, exists: fileManager.fileExists(atPath: $0)) }
+        return spotlight + timeMachine
+    }
+}
+
 /// 常駐プロセスの負荷の測定結果
 enum ProcessLoadState: Equatable, Sendable {
     /// 比べる相手になる1回目の測定しかまだない
