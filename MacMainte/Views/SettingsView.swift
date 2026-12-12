@@ -113,12 +113,11 @@ private struct TargetSettingsView: View {
                             .disabled(model.isScanning)
                     }
                 }
-                // 「場所を追加…」とそろえて、ボタンを左に置く
                 HStack {
-                    Button("フォルダ名を追加", action: addName)
                     TextField("フォルダ名", text: $newName, prompt: Text("フォルダ名（例: vendor）"))
                         .labelsHidden()
                         .onSubmit(addName)
+                    Button("フォルダ名を追加", action: addName)
                 }
                 if let nameError {
                     Text(nameError).foregroundStyle(.red).font(.caption)
