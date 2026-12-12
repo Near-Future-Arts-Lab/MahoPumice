@@ -82,6 +82,8 @@ private struct TargetSettingsView: View {
     let model: AppModel
     @State private var newName = ""
     @State private var nameError: String?
+    /// 消す前に、自動で除外したフォルダの扱いを確かめている名前
+    @State private var nameToRemove: String?
 
     var body: some View {
         Form {
@@ -106,7 +108,9 @@ private struct TargetSettingsView: View {
                     HStack {
                         Text(name).monospaced()
                         Spacer()
-                        Button("削除") { model.removeFolderName(name) }
+                        Button("削除") { requestRemoval(of: name) }
+                            // 探している途中だと、探した結果で記録が上書きされるので待ってもらう
+                            .disabled(model.isScanning)
                     }
                 }
                 // 「場所を追加…」とそろえて、ボタンを左に置く
@@ -128,6 +132,33 @@ private struct TargetSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .confirmationDialog(
+            "「\(nameToRemove ?? "")」を除外名から消します",
+            isPresented: Binding(
+                get: { nameToRemove != nil },
+                set: { if !$0 { nameToRemove = nil } }
+            ),
+            presenting: nameToRemove
+        ) { name in
+            Button("\(model.autoExcludedRecords(named: name).count) 件の除外も外す") {
+                Task { await model.removeFolderName(name, releaseExclusions: true) }
+            }
+            Button("名前だけ消す（除外は残す）") {
+                Task { await model.removeFolderName(name, releaseExclusions: false) }
+            }
+            Button("キャンセル", role: .cancel) {}
+        } message: { name in
+            Text("この名前でアプリが自動で除外したフォルダが \(model.autoExcludedRecords(named: name).count) 件あります。除外も外すと Time Machine と Spotlight の対象に戻し、すぐ探し直して、中にある node_modules などを除外します。手動で追加したものと、もとから除外されていたものは残します。")
+        }
+    }
+
+    /// 自動で除外したフォルダがある名前は、除外も外すかを確かめてから消す
+    private func requestRemoval(of name: String) {
+        if model.autoExcludedRecords(named: name).isEmpty {
+            Task { await model.removeFolderName(name, releaseExclusions: false) }
+        } else {
+            nameToRemove = name
+        }
     }
 
     private func addName() {

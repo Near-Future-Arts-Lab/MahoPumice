@@ -213,9 +213,36 @@ final class AppModel {
         return nil
     }
 
-    func removeFolderName(_ name: String) {
+    /// その名前でアプリが自動で除外したフォルダ（手動で足したものと、もとから除外されていたものは含めない）
+    func autoExcludedRecords(named name: String) -> [ExclusionRecord] {
+        data.records.filter { $0.kind == .auto && $0.name == name }
+    }
+
+    /// 除外名を消す。releaseExclusions が true なら、その名前で自動で除外したフォルダの除外も外す
+    func removeFolderName(_ name: String, releaseExclusions: Bool) async {
         data.settings.folderNames.removeAll { $0 == name }
+        let targets = releaseExclusions ? autoExcludedRecords(named: name) : []
+        guard !targets.isEmpty else {
+            persist()
+            return
+        }
+
+        var failures: [String] = []
+        var releasedPaths: Set<String> = []
+        for record in targets {
+            do {
+                try BackupExclusion.setExcluded(record.path, false)
+                releasedPaths.insert(record.path)
+            } catch {
+                failures.append("\(record.path) の除外を外せませんでした: \(error.localizedDescription)")
+            }
+        }
+        // 名前を足し直したらまた除外されるよう、「除外しない」一覧には入れない
+        data.records.removeAll { releasedPaths.contains($0.path) }
         persist()
+        // 外したフォルダの中の node_modules などを、次の定期実行を待たずに除外する（Spotlight の同期もここで行う）
+        await scanNow()
+        errors = failures + errors
     }
 
     func setInterval(minutes: Int) {
