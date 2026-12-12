@@ -23,6 +23,7 @@ struct ExclusionSizeSummary {
 @Observable
 @MainActor
 final class DiskUsageModel {
+    let alerts = DiskSpaceAlerts()
     private let store: DiskReportStore
     private(set) var report: DiskReport?
     private(set) var folderSizes: [String: Int64] = [:]
@@ -57,6 +58,9 @@ final class DiskUsageModel {
 
     private func refreshSpace() {
         homeSpace = VolumeSpace(at: FileManager.default.homeDirectoryForCurrentUser)
+        if let space = homeSpace {
+            Task { await alerts.check(free: space.free) }
+        }
     }
 
     private func setReport(_ value: DiskReport?, restored: Bool) {

@@ -41,6 +41,21 @@ private struct GeneralSettingsView: View {
                     get: { model.isLoginItemEnabled },
                     set: { model.setLoginItem(enabled: $0) }
                 ))
+                Picker("ホームの空き容量を通知", selection: Binding(
+                    get: { model.disk.alerts.threshold },
+                    set: { value in
+                        Task { await model.disk.alerts.configure(value, free: model.disk.homeSpace?.free) }
+                    }
+                )) {
+                    Text("オフ").tag(0)
+                    ForEach(DiskSpaceAlerts.choices, id: \.self) { value in
+                        Text("\(value) GB 未満").tag(value)
+                    }
+                }
+                .disabled(model.disk.alerts.requesting)
+                if let error = model.disk.alerts.error {
+                    Text(error).font(.caption).foregroundStyle(.red)
+                }
                 if model.data.isPaused {
                     HStack {
                         Text("自動実行は停止中です")
