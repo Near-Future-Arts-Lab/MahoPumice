@@ -117,6 +117,11 @@ struct SystemExclusionListView: View {
                     .help(entry.path)
                     .truncationMode(.middle)
             }
+            TableColumn("容量") { entry in
+                Text(model.disk.folderSizes[entry.path]?.diskSize ?? "—")
+                    .help("ディスク使用量の最終スキャン時点の値です。未計測の項目は — で表示します。")
+            }
+            .width(80)
             TableColumn("状態", value: \.existenceLabel) { entry in
                 Text(entry.existenceLabel)
                     .foregroundStyle(.secondary)

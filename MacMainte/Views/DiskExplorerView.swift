@@ -22,6 +22,8 @@ struct DiskExplorerView: View {
     @Binding var trail: [DiskFolder]
     @State private var byCandidate = false
     @State private var showList = false
+    @State private var pendingExclusion: String?
+    @Environment(\.openWindow) private var openWindow
 
     private var folder: DiskFolder { trail.last ?? report.root }
 
@@ -44,6 +46,13 @@ struct DiskExplorerView: View {
                 Text(folder.bytes.diskSize).monospacedDigit().fixedSize()
                 Spacer()
                 Button("Finder") { revealInFinder(folder.path) }
+                Menu("除外管理", systemImage: "folder.badge.minus") {
+                    exclusionAction(folder.path)
+                    Button("除外管理を開く") { openWindow(id: WindowID.exclusions) }
+                }
+                .labelStyle(.iconOnly)
+                .fixedSize()
+                .help("除外管理")
                 Picker("表示", selection: $showList) {
                     Image(systemName: "rectangle.split.2x2").accessibilityLabel("ツリーマップ").tag(false)
                     Image(systemName: "list.bullet").accessibilityLabel("一覧").tag(true)
@@ -59,7 +68,7 @@ struct DiskExplorerView: View {
                     Text("直下のファイルや小さなフォルダは合計に含まれます。")
                 } actions: {
                     if !trail.isEmpty {
-                        Button("このフォルダを詳しくスキャン") { model.disk.scan(URL(fileURLWithPath: folder.path)) }
+                        Button("このフォルダを詳しくスキャン") { model.scanDisk(URL(fileURLWithPath: folder.path)) }
                     }
                 }
             } else if showList {
@@ -96,6 +105,37 @@ struct DiskExplorerView: View {
             }
         }
         .padding()
+        .confirmationDialog(
+            "MacMainte の除外に追加しますか？",
+            isPresented: Binding(get: { pendingExclusion != nil }, set: { if !$0 { pendingExclusion = nil } }),
+            presenting: pendingExclusion
+        ) { path in
+            Button("除外に追加") {
+                Task {
+                    guard !model.isScanning, !model.isCleaningUp else {
+                        model.disk.message = "除外管理の処理が終わってからもう一度お試しください。"
+                        return
+                    }
+                    await model.addManual([URL(fileURLWithPath: path)])
+                    openWindow(id: WindowID.exclusions)
+                }
+            }
+            Button("キャンセル", role: .cancel) {}
+        } message: { path in
+            Text("\(path)\nこのフォルダ全体を Time Machine のバックアップから外します。名前が「.」で始まらない場合は Spotlight の除外対象にもなります。")
+        }
+    }
+
+    @ViewBuilder
+    private func exclusionAction(_ path: String) -> some View {
+        if model.data.records.contains(where: { $0.path == path }) {
+            Text("MacMainte で除外中")
+        } else if model.disk.isRestored {
+            Text("追加するには再スキャンしてください")
+        } else if path != "/", path != NSHomeDirectory() {
+            Button("MacMainte の除外に追加…") { pendingExclusion = path }
+                .disabled(model.isScanning || model.isCleaningUp)
+        }
     }
 
     private var treemap: some View {
@@ -162,7 +202,10 @@ struct DiskExplorerView: View {
         .help("\(name)　\(bytes.diskSize) ・ \(category.rawValue)\(hint)\n\(path.abbreviatedPath)")
         .contextMenu {
             Button("Finder で表示") { revealInFinder(path) }
-            if child != nil { Button("ここを詳しくスキャン") { model.disk.scan(URL(fileURLWithPath: path)) } }
+            if child != nil {
+                Button("ここを詳しくスキャン") { model.scanDisk(URL(fileURLWithPath: path)) }
+                exclusionAction(path)
+            }
         }
     }
 

@@ -19,6 +19,19 @@ public struct DiskReport: Codable, Sendable {
     public let elapsed: TimeInterval
     public let skippedCount: Int
     public let candidates: [DiskCandidate]
+    /// ツリーマップから省いた除外対象も、追加の走査なしで参照できるようにする。
+    public let trackedSizes: [String: Int64]
+
+    public var folderSizes: [String: Int64] {
+        var result = trackedSizes
+        for candidate in candidates { result[candidate.path] = candidate.bytes }
+        func collect(_ folder: DiskFolder) {
+            result[folder.path] = folder.bytes
+            folder.children.forEach(collect)
+        }
+        collect(root)
+        return result
+    }
 }
 
 public struct DiskFolder: Codable, Identifiable, Sendable {

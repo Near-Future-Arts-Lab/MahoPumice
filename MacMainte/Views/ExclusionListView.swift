@@ -12,6 +12,12 @@ struct ExclusionListView: View {
         let ignored = model.data.ignored.filter { matches($0.path) }
         VStack(alignment: .leading, spacing: 12) {
             header(records)
+            if let report = model.disk.report {
+                let summary = ExclusionSizeSummary(paths: records.map(\.path), sizes: model.disk.folderSizes)
+                Text("計測済み \(summary.measured) / \(records.count) 件　合計 \(summary.bytes.diskSize)（重複を除く）　\(report.scannedAt.formatted(date: .numeric, time: .shortened)) 時点")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Text("Time Machine のバックアップから除外したフォルダです。名前が「.」で始まらないフォルダは Spotlight の除外対象にもなります。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -61,6 +67,11 @@ struct ExclusionListView: View {
                 Text(record.kind.label)
             }
             .width(48)
+            TableColumn("容量") { record in
+                Text(model.disk.folderSizes[record.path]?.diskSize ?? "—")
+                    .help("ディスク使用量の最終スキャン時点の値です。未計測の項目は — で表示します。")
+            }
+            .width(80)
             TableColumn("Spotlight") { record in
                 Text(record.isSpotlightTarget ? "除外" : "対象外")
                     .foregroundStyle(record.isSpotlightTarget ? .primary : .secondary)

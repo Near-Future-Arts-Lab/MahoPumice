@@ -39,7 +39,7 @@ struct DiskUsageView: View {
                     Text("フォルダの大きさと整理候補を集計します。ホーム全体のスキャンには数分かかることがあります。")
                 } actions: {
                     Button("フォルダを選択…", action: chooseRoot)
-                    Button("ホームをスキャン") { disk.scan(home) }
+                    Button("ホームをスキャン") { model.scanDisk(home) }
                         .buttonStyle(.borderedProminent)
                 }
             }
@@ -49,11 +49,13 @@ struct DiskUsageView: View {
             if let report = disk.report, disk.scanningRoot == nil {
                 ToolbarItemGroup {
                     Menu("場所を変更", systemImage: "folder") {
-                        Button("ホームをスキャン") { disk.scan(home) }
+                        Button("ホームをスキャン") { model.scanDisk(home) }
                         Button("フォルダを選択…", action: chooseRoot)
+                        Divider()
+                        Button("保存した結果を消去") { Task { await disk.clear() } }
                     }
                     Button("再スキャン", systemImage: "arrow.clockwise") {
-                        disk.scan(URL(fileURLWithPath: report.root.path))
+                        model.scanDisk(URL(fileURLWithPath: report.root.path))
                     }
                     .help("同じ場所を再スキャン")
                 }
@@ -66,7 +68,7 @@ struct DiskUsageView: View {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.prompt = "スキャン"
-        if panel.runModal() == .OK, let url = panel.url { disk.scan(url) }
+        if panel.runModal() == .OK, let url = panel.url { model.scanDisk(url) }
     }
 
     private func scanProgress(_ root: URL) -> some View {
@@ -101,7 +103,7 @@ private struct DiskReportView: View {
             HStack(spacing: 24) {
                 metric("スキャン済み", bytes: report.root.bytes)
                 if let space = report.space {
-                    metric("空き容量 / \(space.total.diskSize)", bytes: space.free)
+                    metric("計測時の空き / \(space.total.diskSize)", bytes: space.free)
                 }
                 metric("再生成できる候補", bytes: total(review: false), color: .green)
                 metric("要確認", bytes: total(review: true), color: .orange)
@@ -110,7 +112,7 @@ private struct DiskReportView: View {
                     Text(report.root.path.abbreviatedPath)
                         .truncationMode(.middle)
                         .help(report.root.path)
-                    Text("\(report.scannedAt.formatted(date: .numeric, time: .shortened)) ・ \(Int(report.elapsed)) 秒")
+                    Text("\(model.disk.isRestored ? "前回 " : "")\(report.scannedAt.formatted(date: .numeric, time: .shortened)) ・ \(Int(report.elapsed)) 秒")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

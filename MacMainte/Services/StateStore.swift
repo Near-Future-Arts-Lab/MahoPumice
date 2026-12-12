@@ -5,6 +5,7 @@ import os
 struct StateStore {
     private let fileURL: URL
     private let homeDirectory: String
+    var diskReports: DiskReportStore { DiskReportStore(homeDirectory: homeDirectory) }
     private static let logger = Logger(subsystem: "com.dtsuka.MacMainte", category: "store")
 
     init(homeDirectory: String = NSHomeDirectory()) {

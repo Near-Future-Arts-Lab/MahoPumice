@@ -8,7 +8,7 @@ import ServiceManagement
 @Observable
 @MainActor
 final class AppModel {
-    let disk = DiskUsageModel()
+    let disk: DiskUsageModel
     private(set) var data: AppData
     private(set) var isScanning = false
     private(set) var isCleaningUp = false
@@ -40,6 +40,7 @@ final class AppModel {
         backup: any BackupExclusionManaging = BackupExclusion()
     ) {
         self.store = store
+        disk = DiskUsageModel(store: store.diskReports)
         self.spotlight = spotlight
         self.backup = backup
         data = store.load()
@@ -49,6 +50,7 @@ final class AppModel {
     // MARK: - 起動と定期実行
 
     func start() {
+        disk.start()
         scheduler.observeWake { [weak self] in
             guard let self else { return }
             // スリープ中に予定時刻を過ぎていたら、すぐ探す
@@ -86,6 +88,11 @@ final class AppModel {
             guard let self, !self.data.isPaused else { return }
             await self.scanNow()
         }
+    }
+
+    func scanDisk(_ url: URL) {
+        let paths = Set(data.records.map(\.path)).union(systemExclusions.map(\.path))
+        disk.scan(url, tracking: paths)
     }
 
     // MARK: - 探索

@@ -8,6 +8,9 @@ struct MenuContentView: View {
     var body: some View {
         Text(lastScanText)
         Text(model.spotlightState.summary)
+        if let space = model.disk.homeSpace {
+            Text("ホームの空き容量　\(space.free.diskSize) / \(space.total.diskSize)")
+        }
         ForEach(loadLines, id: \.self) { line in
             Text(line)
         }
@@ -28,7 +31,7 @@ struct MenuContentView: View {
 
         Button("除外管理…") { open(WindowID.exclusions) }
             .keyboardShortcut("l")
-        Button("ディスク使用量…") { open(WindowID.disk) }
+        Button(model.disk.scanningRoot == nil ? "ディスク使用量…" : "ディスク使用量（スキャン中）…") { open(WindowID.disk) }
             .keyboardShortcut("d")
         Button("設定…") { open(WindowID.settings) }
             .keyboardShortcut(",")

@@ -46,7 +46,7 @@ public struct DiskUsageScanner: Sendable {
     }
 
     public func scan(
-        root: URL, progress: @Sendable (DiskScanProgress) -> Void = { _ in }
+        root: URL, tracking: Set<String> = [], progress: @Sendable (DiskScanProgress) -> Void = { _ in }
     ) throws -> DiskReport {
         let start = Date()
         let rootPath = root.standardizedFileURL.path
@@ -66,6 +66,7 @@ public struct DiskUsageScanner: Sendable {
         var rootNode: DiskFolder?
         var links = Set<FileID>()
         var candidates: [DiskCandidate] = []
+        var trackedSizes: [String: Int64] = [:]
         var skipped = 0
         var itemCount = 0
         var total: Int64 = 0
@@ -94,6 +95,7 @@ public struct DiskUsageScanner: Sendable {
             if type == FTS_DP {
                 guard stack.count == level + 1 else { continue }
                 let directory = stack.removeLast()
+                if tracking.contains(directory.path) { trackedSizes[directory.path] = directory.bytes }
                 if let kind = directory.kind, directory.bytes > 0 {
                     candidates.append(.init(path: directory.path, kind: kind, bytes: directory.bytes))
                 }
@@ -134,7 +136,8 @@ public struct DiskUsageScanner: Sendable {
         return DiskReport(
             root: tree, space: VolumeSpace(at: root), scannedAt: Date(), elapsed: -start.timeIntervalSinceNow,
             skippedCount: skipped, candidates: candidates.filter { totals[$0.kind, default: 0] >= minimumCandidateBytes }
-                .sorted { $0.bytes == $1.bytes ? $0.path < $1.path : $0.bytes > $1.bytes }
+                .sorted { $0.bytes == $1.bytes ? $0.path < $1.path : $0.bytes > $1.bytes },
+            trackedSizes: trackedSizes
         )
     }
 
