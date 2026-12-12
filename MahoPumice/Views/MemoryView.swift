@@ -53,25 +53,8 @@ struct MemoryView: View {
             }
             .labelsHidden().pickerStyle(.segmented).fixedSize().padding(.vertical, 12)
             Divider()
-            switch page {
-            case .usage:
-                if let snapshot = monitor.latest {
-                    MemoryApplicationsView(snapshot: snapshot, growth: monitor.history.growth,
-                                           selection: $selectedApp, aiOnly: $aiOnly, query: $query) { name in
-                        metric = .application(name)
-                        page = .history
-                    }
-                } else if monitor.isBusy {
-                    ProgressView("メモリを計測中…").frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    ContentUnavailableView("測定結果がありません", systemImage: "memorychip",
-                                           description: Text("「今すぐ計測」で再試行できます。"))
-                }
-            case .history:
-                MemoryHistoryView(history: monitor.history, latest: monitor.latest, metric: $metric)
-            case .incidents:
-                MemoryIncidentsView(history: monitor.history)
-            }
+            pageContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
             HStack {
                 if let latest = monitor.latest {
@@ -102,6 +85,29 @@ struct MemoryView: View {
             }
         } message: {
             Text("圧迫時の記録も消去します。現在の計測結果は残り、次の計測から新しい履歴を保存します。")
+        }
+    }
+
+    @ViewBuilder
+    private var pageContent: some View {
+        switch page {
+        case .usage:
+            if let snapshot = monitor.latest {
+                MemoryApplicationsView(snapshot: snapshot, growth: monitor.history.growth,
+                                       selection: $selectedApp, aiOnly: $aiOnly, query: $query) { name in
+                    metric = .application(name)
+                    page = .history
+                }
+            } else if monitor.isBusy {
+                ProgressView("メモリを計測中…")
+            } else {
+                ContentUnavailableView("測定結果がありません", systemImage: "memorychip",
+                                       description: Text("「今すぐ計測」で再試行できます。"))
+            }
+        case .history:
+            MemoryHistoryView(history: monitor.history, latest: monitor.latest, metric: $metric)
+        case .incidents:
+            MemoryIncidentsView(history: monitor.history)
         }
     }
 
