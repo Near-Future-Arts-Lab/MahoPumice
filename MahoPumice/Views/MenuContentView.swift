@@ -53,7 +53,7 @@ struct MenuContentView: View {
 
         Divider()
 
-        Button("Maho Pumice を終了") { NSApp.terminate(nil) }
+        Button("MahoPumice を終了") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }
 

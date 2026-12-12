@@ -2,7 +2,7 @@ import Foundation
 import MahoPumiceKit
 import Testing
 
-@Suite("Maho Pumice への保存先移行")
+@Suite("MahoPumice への保存先移行")
 struct StorageMigrationTests {
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     private let files = FileManager.default

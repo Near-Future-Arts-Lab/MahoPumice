@@ -48,7 +48,7 @@ enum SpotlightState: Equatable, Sendable {
     case notRegistered
     /// システム設定の「ログイン項目」で許可待ち
     case requiresApproval
-    /// Maho Pumice にフルディスクアクセスがなく、補助プログラムが設定ファイルを読めない
+    /// MahoPumice にフルディスクアクセスがなく、補助プログラムが設定ファイルを読めない
     case needsFullDiskAccess
     case active(managedCount: Int)
     case failed(String)

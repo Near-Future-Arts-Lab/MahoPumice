@@ -19,7 +19,7 @@ struct SystemExclusionListView: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             if isHelperActive {
-                Text("ここで追加した除外は、Maho Pumice の「すべて外す」を実行しても残ります。ファイルやフォルダを一覧にドラッグして追加できます。")
+                Text("ここで追加した除外は、MahoPumice の「すべて外す」を実行しても残ります。ファイルやフォルダを一覧にドラッグして追加できます。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 entryTable
@@ -49,7 +49,7 @@ struct SystemExclusionListView: View {
                 Task { await model.removeSystemExclusions(entries) }
             }
         } message: {
-            Text("選んだ項目をシステム設定の除外から外します。Spotlight の再読み込みで負荷が上がったり、Time Machine の次のバックアップが大きくなったりすることがあります。Maho Pumice でも除外している項目は、そちらの除外が残ります。")
+            Text("選んだ項目をシステム設定の除外から外します。Spotlight の再読み込みで負荷が上がったり、Time Machine の次のバックアップが大きくなったりすることがあります。MahoPumice でも除外している項目は、そちらの除外が残ります。")
         }
     }
 
@@ -128,7 +128,7 @@ struct SystemExclusionListView: View {
                     .help(entry.exists ? "" : "この場所にファイルやフォルダがないため、除外は効いていません")
             }
             .width(100)
-            TableColumn("Maho Pumice") { entry in
+            TableColumn("MahoPumice") { entry in
                 Text(appExcludedPaths.contains(entry.path) ? "除外中" : "")
                     .foregroundStyle(.secondary)
             }

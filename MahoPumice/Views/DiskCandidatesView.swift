@@ -198,7 +198,7 @@ struct DiskCandidatesView: View {
                         Text(item.bytes.diskSize)
                         if !query.isEmpty { Text(item.kind.title).lineLimit(1) }
                         if item.canMoveToTrash { Text("移動可") }
-                        if excluded { Text("除外中").help("Maho Pumice の除外一覧に登録済みです") }
+                        if excluded { Text("除外中").help("MahoPumice の除外一覧に登録済みです") }
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)

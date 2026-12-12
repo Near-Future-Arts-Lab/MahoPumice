@@ -51,7 +51,7 @@ final class DiskSpaceAlerts {
             if value > 0 {
                 guard try await notifier.requestPermission() else {
                     disable()
-                    error = "システム設定の「通知」で Maho Pumice の通知を許可してください。"
+                    error = "システム設定の「通知」で MahoPumice の通知を許可してください。"
                     return
                 }
             }

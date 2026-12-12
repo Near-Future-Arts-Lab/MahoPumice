@@ -171,7 +171,7 @@ struct MemoryIncidentsView: View {
             }
         } else {
             ContentUnavailableView("圧迫時の記録はありません", systemImage: "memorychip",
-                                   description: Text("Maho Pumice の起動中にメモリプレッシャーが注意・危険になると、その時点の上位アプリを記録します。"))
+                                   description: Text("MahoPumice の起動中にメモリプレッシャーが注意・危険になると、その時点の上位アプリを記録します。"))
         }
     }
 }

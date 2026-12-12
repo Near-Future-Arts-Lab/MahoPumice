@@ -25,7 +25,7 @@ struct ExclusionManagementView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("登録元", selection: $source) {
-                    Text("Maho Pumice").tag(Source.app)
+                    Text("MahoPumice").tag(Source.app)
                     Text("システム設定").tag(Source.system)
                 }
                 .pickerStyle(.segmented)

@@ -106,7 +106,7 @@ struct DiskExplorerView: View {
         }
         .padding()
         .confirmationDialog(
-            "Maho Pumice の除外に追加しますか？",
+            "MahoPumice の除外に追加しますか？",
             isPresented: Binding(get: { pendingExclusion != nil }, set: { if !$0 { pendingExclusion = nil } }),
             presenting: pendingExclusion
         ) { path in
@@ -129,11 +129,11 @@ struct DiskExplorerView: View {
     @ViewBuilder
     private func exclusionAction(_ path: String) -> some View {
         if model.data.records.contains(where: { $0.path == path }) {
-            Text("Maho Pumice で除外中")
+            Text("MahoPumice で除外中")
         } else if model.disk.isRestored {
             Text("追加するには再スキャンしてください")
         } else if path != "/", path != NSHomeDirectory() {
-            Button("Maho Pumice の除外に追加…") { pendingExclusion = path }
+            Button("MahoPumice の除外に追加…") { pendingExclusion = path }
                 .disabled(model.isScanning || model.isCleaningUp)
         }
     }

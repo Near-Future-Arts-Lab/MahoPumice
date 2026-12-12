@@ -17,7 +17,7 @@ struct MahoPumiceApp: App {
             MenuContentView(model: appDelegate.model)
         } label: {
             Image(systemName: "folder.badge.minus")
-                .accessibilityLabel("Maho Pumice")
+                .accessibilityLabel("MahoPumice")
         }
 
         Window("除外管理", id: WindowID.exclusions) {
@@ -38,7 +38,7 @@ struct MahoPumiceApp: App {
         .defaultLaunchBehavior(appDelegate.verifyingMemory ? .presented : .suppressed)
         .defaultSize(width: 980, height: 680)
 
-        Window("Maho Pumice の設定", id: WindowID.settings) {
+        Window("MahoPumice の設定", id: WindowID.settings) {
             SettingsView(model: appDelegate.model)
         }
         .defaultLaunchBehavior(.suppressed)
@@ -75,7 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // 空の除外一覧で自動同期すると既存の管理記録が失われるおそれがある。
             let alert = NSAlert()
             alert.messageText = "旧版のデータを引き継げませんでした"
-            alert.informativeText = "\(migrationError.localizedDescription)\n旧版のデータは残っています。保存先の状態を確認してから、Maho Pumice を開き直してください。"
+            alert.informativeText = "\(migrationError.localizedDescription)\n旧版のデータは残っています。保存先の状態を確認してから、MahoPumice を開き直してください。"
             alert.runModal()
             NSApp.terminate(nil)
         } else if verifyingMemory {

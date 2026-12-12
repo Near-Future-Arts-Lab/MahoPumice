@@ -317,7 +317,7 @@ final class SpotlightHelper: NSObject, SpotlightHelperProtocol {
     private static func message(for error: Error) -> String {
         switch error as? SpotlightConfigurationError {
         case .configurationUnreadable:
-            return "Spotlight の設定ファイルを読めません。Maho Pumice にフルディスクアクセスを許可してください"
+            return "Spotlight の設定ファイルを読めません。MahoPumice にフルディスクアクセスを許可してください"
         case .invalidFormat:
             return "Spotlight の設定ファイルの形式を読み取れませんでした"
         case .invalidManagedList:
@@ -348,7 +348,7 @@ guard let teamIdentifier = HelperEnvironment.teamIdentifier() else {
 }
 
 let listener = NSXPCListener(machServiceName: HelperConstants.machServiceName)
-// 同じチームで署名された Maho Pumice.app からの接続だけを受け付ける
+// 同じチームで署名された MahoPumice.app からの接続だけを受け付ける
 listener.setConnectionCodeSigningRequirement(
     "anchor apple generic and identifier \"\(HelperConstants.appBundleIdentifier)\" and certificate leaf[subject.OU] = \"\(teamIdentifier)\""
 )

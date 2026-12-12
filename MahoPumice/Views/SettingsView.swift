@@ -239,7 +239,7 @@ private struct PermissionSettingsView: View {
                     ForEach(model.unreadableRoots, id: \.self) { root in
                         Text(root.abbreviatedPath)
                     }
-                    Text("書類・デスクトップ・ダウンロード・iCloud Drive の中は、macOS の許可がないと読めません。フルディスクアクセスで Maho Pumice を許可してから、アプリを開き直してください。")
+                    Text("書類・デスクトップ・ダウンロード・iCloud Drive の中は、macOS の許可がないと読めません。フルディスクアクセスで MahoPumice を許可してから、アプリを開き直してください。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Button("フルディスクアクセスを開く") {
@@ -261,14 +261,14 @@ private struct PermissionSettingsView: View {
                 Task { await model.registerHelper() }
             }
         case .requiresApproval:
-            Text("システム設定 > 一般 > ログイン項目と機能拡張 の「バックグラウンドでの実行を許可」で Maho Pumice をオンにしてから、「状況をチェック」を押してください。")
+            Text("システム設定 > 一般 > ログイン項目と機能拡張 の「バックグラウンドでの実行を許可」で MahoPumice をオンにしてから、「状況をチェック」を押してください。")
                 .font(.caption)
             Button("ログイン項目を開く") {
                 SMAppService.openSystemSettingsLoginItems()
             }
         case .needsFullDiskAccess:
-            // 補助プログラムのファイル読み取りは、macOS が本体の Maho Pumice の許可として判定する
-            Text("Spotlight の設定ファイルを読むには、Maho Pumice へのフルディスクアクセスが要ります（補助プログラムは Maho Pumice の許可で動きます）。\n1. 「フルディスクアクセスを開く」を押す\n2. 一覧の Maho Pumice をオンにする（一覧にないときは + で アプリケーション の Maho Pumice を追加）\n3. 「状況をチェック」を押す")
+            // 補助プログラムのファイル読み取りは、macOS が本体の MahoPumice の許可として判定する
+            Text("Spotlight の設定ファイルを読むには、MahoPumice へのフルディスクアクセスが要ります（補助プログラムは MahoPumice の許可で動きます）。\n1. 「フルディスクアクセスを開く」を押す\n2. 一覧の MahoPumice をオンにする（一覧にないときは + で アプリケーション の MahoPumice を追加）\n3. 「状況をチェック」を押す")
                 .font(.caption)
                 .textSelection(.enabled)
             Button("フルディスクアクセスを開く") {
