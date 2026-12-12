@@ -11,37 +11,46 @@ struct ScanOutcome: Sendable {
 
 /// 探して、記録と突き合わせ、Time Machine の除外を付けるまで。メインスレッドの外で動かす
 enum ScanPipeline {
-    static func run(settings: AppSettings, records: [ExclusionRecord], ignored: [IgnoredFolder], homeDirectory: String) -> ScanOutcome {
+    static func run(
+        settings: AppSettings, records: [ExclusionRecord], ignored: [IgnoredFolder],
+        homeDirectory: String, backup: any BackupExclusionManaging
+    ) -> ScanOutcome {
         let scanner = FolderScanner(
             targetNames: Set(settings.folderNames),
             skippedPaths: [homeDirectory + "/Library", homeDirectory + "/.Trash"]
         )
         let result = scanner.scan(roots: settings.searchRoots)
+        var failures: [String] = []
         let plan = ScanReconciler.reconcile(
             found: result.found,
             records: records,
             ignored: ignored,
             now: Date(),
             exists: { FileManager.default.fileExists(atPath: $0) },
-            isExcludedFromBackup: BackupExclusion.isExcluded
+            isExcludedFromBackup: { path in
+                do {
+                    return try backup.readExclusion(path)
+                } catch {
+                    failures.append("\(path): \(error.localizedDescription)")
+                    return nil
+                }
+            }
         )
 
-        var newRecords = plan.records
-        var failures: [String] = []
+        var failedPaths: Set<String> = []
         for path in plan.pathsToExclude {
             do {
-                try BackupExclusion.setExcluded(path, true)
+                try backup.setExcluded(path, true)
             } catch {
-                // 付けられなかったものは記録に残さず、次の探索でもう一度試す
                 failures.append("\(path): \(error.localizedDescription)")
-                newRecords.removeAll { $0.path == path }
+                failedPaths.insert(path)
             }
         }
 
         return ScanOutcome(
-            records: newRecords,
+            records: plan.recordsAfterApplying(failed: failedPaths, previous: records),
             ignored: plan.ignored,
-            newCount: plan.pathsToExclude.count - failures.count,
+            newCount: plan.pathsToExclude.count - failedPaths.count,
             unreadableRoots: result.unreadableRoots,
             failures: failures
         )

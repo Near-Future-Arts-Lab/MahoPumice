@@ -61,7 +61,7 @@ public struct FolderScanner: Sendable {
         }
 
         let collected = Mutex<[FoundFolder]>([])
-        DispatchQueue.concurrentPerform(iterations: subtrees.count) { index in
+        DispatchQueue.concurrentPerform(iterations: subtrees.count) { [subtrees] index in
             let folders = walk(subtrees[index])
             collected.withLock { $0.append(contentsOf: folders) }
         }

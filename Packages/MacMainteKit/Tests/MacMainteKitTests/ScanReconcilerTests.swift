@@ -103,3 +103,22 @@ struct ScanReconcilerTests {
         #expect(plan.pathsToExclude.isEmpty)
     }
 }
+
+extension ScanReconcilerTests {
+    @Test("探索場所が重複しても、除外するパスと新規の記録は1件だけ")
+    func overlappingRoots() {
+        let path = "/p/project/node_modules"
+        let plan = reconcile(found: [path, path])
+        #expect(plan.pathsToExclude == [path])
+        #expect(plan.records.map(\.path) == [path])
+    }
+
+    @Test("再設定に失敗した手動追加は次回も試し、失敗した新規追加は記録しない")
+    func retryManualFolder() {
+        let manual = ExclusionRecord(path: "/manual", kind: .manual, excludedAt: earlier)
+        let plan = reconcile(found: ["/p/node_modules", "/ok/node_modules"], records: [manual])
+        let saved = plan.recordsAfterApplying(failed: ["/manual", "/p/node_modules"], previous: [manual])
+        #expect(saved == [manual, ExclusionRecord(path: "/ok/node_modules", kind: .auto, excludedAt: now)])
+        #expect(reconcile(found: [], records: saved).pathsToExclude == ["/manual"])
+    }
+}

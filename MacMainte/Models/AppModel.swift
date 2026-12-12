@@ -22,14 +22,20 @@ final class AppModel {
     /// システム設定の除外を読んでいる、または外している途中
     private(set) var isUpdatingSystemExclusions = false
 
-    @ObservationIgnored private let store = StateStore()
+    @ObservationIgnored private let store: StateStore
     @ObservationIgnored private let scheduler = ScanScheduler()
     @ObservationIgnored private let loadMonitor = ProcessLoadMonitor()
     @ObservationIgnored private let spotlight = SpotlightService()
+    @ObservationIgnored private let backup: any BackupExclusionManaging
     @ObservationIgnored private let homeDirectory = NSHomeDirectory()
     @ObservationIgnored private let logger = Logger(subsystem: "com.dtsuka.MacMainte", category: "model")
 
-    init() {
+    init(
+        store: StateStore = StateStore(),
+        backup: any BackupExclusionManaging = BackupExclusion()
+    ) {
+        self.store = store
+        self.backup = backup
         data = store.load()
         isLoginItemEnabled = SMAppService.mainApp.status == .enabled
     }
@@ -83,8 +89,9 @@ final class AppModel {
         let records = data.records
         let ignored = data.ignored
         let homeDirectory = homeDirectory
+        let backup = backup
         let outcome = await Task.detached(priority: .utility) {
-            ScanPipeline.run(settings: settings, records: records, ignored: ignored, homeDirectory: homeDirectory)
+            ScanPipeline.run(settings: settings, records: records, ignored: ignored, homeDirectory: homeDirectory, backup: backup)
         }.value
 
         data.records = outcome.records
@@ -102,7 +109,7 @@ final class AppModel {
     /// Time Machine と Spotlight の両方から外し、自動では除外し直さないようにする
     func unexclude(_ record: ExclusionRecord) async {
         do {
-            try BackupExclusion.setExcluded(record.path, false)
+            try backup.setExcluded(record.path, false)
         } catch {
             errors = ["\(record.path) の除外を外せませんでした: \(error.localizedDescription)"]
             return
@@ -118,18 +125,19 @@ final class AppModel {
     }
 
     func addManual(_ urls: [URL]) async {
+        guard !isScanning else { return }
         var failures: [String] = []
         for url in urls {
             let path = url.standardizedFileURL.path
+            let previous = data.records.first { $0.path == path }
             do {
-                try BackupExclusion.setExcluded(path, true)
+                let record = try excludeFromBackup(path, kind: .manual, previous: previous)
+                data.ignored.removeAll { $0.path == path }
+                data.records.removeAll { $0.path == path }
+                data.records.append(record)
             } catch {
                 failures.append("\(path): \(error.localizedDescription)")
-                continue
             }
-            data.ignored.removeAll { $0.path == path }
-            data.records.removeAll { $0.path == path }
-            data.records.append(ExclusionRecord(path: path, kind: .manual, excludedAt: Date()))
         }
         data.records.sort { $0.path < $1.path }
         errors = failures
@@ -137,19 +145,31 @@ final class AppModel {
         await syncSpotlight()
     }
 
+    /// 他の方法で付けられた印は、手動追加や「元に戻す」の後もアプリの解除対象にしない。
+    private func excludeFromBackup(_ path: String, kind: ExclusionKind, previous: ExclusionRecord? = nil) throws -> ExclusionRecord {
+        if try backup.readExclusion(path) {
+            let owned = previous.map { $0.kind != .existing } ?? false
+            return ExclusionRecord(path: path, kind: owned ? kind : .existing, excludedAt: previous?.excludedAt ?? Date())
+        }
+        try backup.setExcluded(path, true)
+        return ExclusionRecord(path: path, kind: kind, excludedAt: Date())
+    }
+
     /// 「除外しない」一覧から外して、すぐ除外し直す
     func restore(_ folder: IgnoredFolder) async {
-        data.ignored.removeAll { $0.path == folder.path }
+        guard !isScanning, data.ignored.contains(folder) else { return }
         if FileManager.default.fileExists(atPath: folder.path) {
             do {
-                try BackupExclusion.setExcluded(folder.path, true)
-                data.records.append(ExclusionRecord(path: folder.path, kind: .auto, excludedAt: Date()))
+                let record = try excludeFromBackup(folder.path, kind: .auto)
+                data.records.append(record)
                 data.records.sort { $0.path < $1.path }
                 errors = []
             } catch {
                 errors = ["\(folder.path) を除外できませんでした: \(error.localizedDescription)"]
+                return
             }
         }
+        data.ignored.removeAll { $0.path == folder.path }
         persist()
         await syncSpotlight()
     }
@@ -160,7 +180,7 @@ final class AppModel {
         // 「既存」はアプリより前に付いていた Time Machine の除外なので残す
         for record in data.records where record.kind != .existing {
             do {
-                try BackupExclusion.setExcluded(record.path, false)
+                try backup.setExcluded(record.path, false)
             } catch {
                 failures.append("\(record.path): \(error.localizedDescription)")
             }
@@ -241,7 +261,7 @@ final class AppModel {
         var releasedPaths: Set<String> = []
         for record in targets {
             do {
-                try BackupExclusion.setExcluded(record.path, false)
+                try backup.setExcluded(record.path, false)
                 releasedPaths.insert(record.path)
             } catch {
                 failures.append("\(record.path) の除外を外せませんでした: \(error.localizedDescription)")
