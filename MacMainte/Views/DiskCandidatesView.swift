@@ -63,6 +63,7 @@ struct DiskCandidatesView: View {
     let reveal: (String) -> Void
     @State private var confirming = false
     @State private var copied: CleanupKind?
+    @State private var query = ""
 
     private struct Group: Identifiable {
         let id: CleanupKind
@@ -70,8 +71,17 @@ struct DiskCandidatesView: View {
         let bytes: Int64
     }
 
-    private var candidateGroups: [Group] {
-        let byKind = Dictionary(grouping: report.candidates, by: \.kind)
+    private var matches: [DiskCandidate] {
+        guard !query.isEmpty else { return report.candidates }
+        return report.candidates.filter {
+            $0.path.abbreviatedPath.localizedCaseInsensitiveContains(query)
+                || $0.path.localizedCaseInsensitiveContains(query)
+                || $0.kind.title.localizedCaseInsensitiveContains(query)
+        }
+    }
+
+    private func candidateGroups(_ items: [DiskCandidate]) -> [Group] {
+        let byKind = Dictionary(grouping: items, by: \.kind)
         let groups = byKind.map { kind, items in
             Group(id: kind, items: items, bytes: items.reduce(Int64(0)) { $0 + $1.bytes })
         }
@@ -82,53 +92,82 @@ struct DiskCandidatesView: View {
     }
 
     var body: some View {
-        let groups = candidateGroups
+        let items = matches
+        let selection = items.filter { selected.contains($0.path) }
+        let excluded = Set(model.data.records.map(\.path))
         VStack(alignment: .leading, spacing: 0) {
-            Text("整理候補").font(.headline).padding()
-            if groups.isEmpty {
+            HStack {
+                Text("整理候補 \(items.count) 件").font(.headline).fixedSize()
+                Spacer()
+                TextField("候補名・パスで検索", text: $query)
+                    .textFieldStyle(.roundedBorder)
+                    .onChange(of: query) {
+                        // 絞り込みで見えなくなった候補を移動しない。
+                        selected.formIntersection(items.map(\.path))
+                    }
+                if !query.isEmpty {
+                    Button("検索をクリア", systemImage: "xmark.circle.fill") { query = "" }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                }
+            }
+            .padding()
+            if report.candidates.isEmpty {
                 ContentUnavailableView("候補はありません", systemImage: "checkmark.circle",
                                        description: Text("種類ごとの合計が 50 MB 以上の候補を表示します。"))
+            } else if items.isEmpty {
+                ContentUnavailableView.search(text: query)
             } else {
-                List {
-                    ForEach([false, true], id: \.self) { review in
-                        let matching = groups.filter { $0.id.needsReview == review }
-                        if !matching.isEmpty {
-                            Section {
-                                ForEach(matching) { group in
-                                    DisclosureGroup {
-                                        Text(group.id.note).font(.caption).foregroundStyle(.secondary)
-                                        if let preview = group.id.molePreview {
-                                            moleButton(group.id, command: preview)
-                                        }
-                                        ForEach(group.items) { item in candidate(item) }
-                                    } label: {
-                                        HStack {
-                                            Text(group.id.title)
-                                            if group.items.count > 1 { Text("× \(group.items.count)").foregroundStyle(.secondary) }
-                                            Spacer()
-                                            Text(group.bytes.diskSize).monospacedDigit()
-                                        }
-                                    }
-                                }
-                            } header: {
-                                Label(review ? "要確認" : "再生成できる候補", systemImage: "circle.fill")
-                                    .foregroundStyle(review ? .orange : .green)
-                            }
-                        }
+                if query.isEmpty {
+                    groupedList(candidateGroups(items), excluded: excluded)
+                } else {
+                    List(items) { item in
+                        candidate(item, excluded: excluded.contains(item.path))
                     }
+                    .listStyle(.inset)
                 }
-                .listStyle(.inset)
                 Divider()
-                selectionSummary
+                selectionSummary(selection)
             }
         }
         .sheet(isPresented: $confirming) {
             ArtifactTrashSheet(items: selection, busy: model.isScanning || model.isCleaningUp) {
-                let paths = selected
+                let paths = Set(selection.map(\.path))
                 confirming = false
                 Task { await model.disk.moveToTrash(paths, scannedAt: report.scannedAt) }
             }
         }
+    }
+
+    private func groupedList(_ groups: [Group], excluded: Set<String>) -> some View {
+        List {
+            ForEach([false, true], id: \.self) { review in
+                let matching = groups.filter { $0.id.needsReview == review }
+                if !matching.isEmpty {
+                    Section {
+                        ForEach(matching) { group in
+                            DisclosureGroup {
+                                Text(group.id.note).font(.caption).foregroundStyle(.secondary)
+                                if let preview = group.id.molePreview {
+                                    moleButton(group.id, command: preview)
+                                }
+                                ForEach(group.items) { item in candidate(item, excluded: excluded.contains(item.path)) }
+                            } label: {
+                                HStack {
+                                    Text(group.id.title)
+                                    if group.items.count > 1 { Text("× \(group.items.count)").foregroundStyle(.secondary) }
+                                    Spacer()
+                                    Text(group.bytes.diskSize).monospacedDigit()
+                                }
+                            }
+                        }
+                    } header: {
+                        Label(review ? "要確認" : "再生成できる候補", systemImage: "circle.fill")
+                            .foregroundStyle(review ? .orange : .green)
+                    }
+                }
+            }
+        }
+        .listStyle(.inset)
     }
 
     private func moleButton(_ kind: CleanupKind, command: String) -> some View {
@@ -144,7 +183,7 @@ struct DiskCandidatesView: View {
         .help("Mole の確認用コマンドです。対象はこの選択に限定されません。アプリからは実行しません。")
     }
 
-    private func candidate(_ item: DiskCandidate) -> some View {
+    private func candidate(_ item: DiskCandidate, excluded: Bool) -> some View {
         HStack {
             Toggle("整理候補を選択", isOn: Binding(
                 get: { selected.contains(item.path) },
@@ -155,8 +194,14 @@ struct DiskCandidatesView: View {
             Button { reveal(item.path) } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.path.abbreviatedPath).lineLimit(1).truncationMode(.middle)
-                    Text(item.canMoveToTrash ? "\(item.bytes.diskSize) ・ 移動可" : item.bytes.diskSize)
-                        .font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        Text(item.bytes.diskSize)
+                        if !query.isEmpty { Text(item.kind.title).lineLimit(1) }
+                        if item.canMoveToTrash { Text("移動可") }
+                        if excluded { Text("除外中").help("MacMainte の除外一覧に登録済みです") }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
             }
             .buttonStyle(.plain)
@@ -166,16 +211,12 @@ struct DiskCandidatesView: View {
         }
     }
 
-    private var selection: [DiskCandidate] {
-        report.candidates.filter { selected.contains($0.path) }
-    }
-
-    private var selectionSummary: some View {
+    private func selectionSummary(_ selection: [DiskCandidate]) -> some View {
         let bytes = selection.reduce(0) { $0 + $1.bytes }
-        let movable = !selected.isEmpty && selection.allSatisfy(\.canMoveToTrash)
+        let movable = !selection.isEmpty && selection.allSatisfy(\.canMoveToTrash)
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("選択中 \(selected.count) 件").font(.headline)
+                Text("選択中 \(selection.count) 件").font(.headline)
                 Spacer()
                 Text(bytes.diskSize).monospacedDigit()
                 Button("選択解除") { selected.removeAll() }.disabled(selected.isEmpty)
@@ -189,9 +230,9 @@ struct DiskCandidatesView: View {
             if model.disk.isRestored {
                 Text("前回の結果です。ゴミ箱への移動には再スキャンが必要です。")
                     .font(.caption).foregroundStyle(.secondary)
-            } else if !selected.isEmpty {
+            } else if !selection.isEmpty {
                 if movable {
-                    Button("選択した \(selected.count) 件をゴミ箱に移動…", role: .destructive) { confirming = true }
+                    Button("選択した \(selection.count) 件をゴミ箱に移動…", role: .destructive) { confirming = true }
                         .disabled(model.isScanning || model.isCleaningUp)
                 } else {
                     Text("「移動可」の成果物だけを選ぶとゴミ箱に移動できます。ほかの項目は Finder で確認してください。")

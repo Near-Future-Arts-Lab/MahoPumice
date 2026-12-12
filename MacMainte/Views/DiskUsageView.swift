@@ -110,6 +110,8 @@ private struct DiskReportView: View {
                 metric("スキャン済み", bytes: report.root.bytes)
                 if let space = report.space {
                     metric("計測時の空き / \(space.total.diskSize)", bytes: space.free)
+                    metric("未集計の使用量", bytes: max(0, space.total - space.free - report.root.bytes))
+                        .help("ボリュームの使用量から今回集計した容量を引いた概算です。ほかのフォルダや読み取れなかった項目などが含まれます。")
                 }
                 metric("再生成できる候補", bytes: total(review: false), color: .green)
                 metric("要確認", bytes: total(review: true), color: .orange)
