@@ -2,6 +2,18 @@ import AppKit
 import MahoPumiceKit
 import SwiftUI
 
+struct UpdateExclusionsButton: View {
+    let model: AppModel
+
+    var body: some View {
+        Button(model.isScanning ? "除外対象を更新中…" : "除外対象を今すぐ更新") {
+            Task { await model.scanNow() }
+        }
+        .disabled(model.isScanning || model.isCleaningUp)
+        .help("除外ルールに合うフォルダを探し、Time Machine と設定済みの Spotlight に除外を反映します。")
+    }
+}
+
 struct ExclusionListView: View {
     let model: AppModel
     let filterText: String
@@ -18,7 +30,7 @@ struct ExclusionListView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Text("Time Machine のバックアップから除外したフォルダです。名前が「.」で始まらないフォルダは Spotlight の除外対象にもなります。")
+            Text("Time Machine のバックアップから除外したフォルダです。Spotlight の除外を設定すると、名前が「.」で始まらないフォルダを検索からも除外します。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             recordTable(records)
@@ -41,10 +53,7 @@ struct ExclusionListView: View {
             Spacer()
             Button("フォルダを手動で追加…", action: chooseFolders)
                 .disabled(model.isScanning)
-            Button(model.isScanning ? "探しています…" : "今すぐ探す") {
-                Task { await model.scanNow() }
-            }
-            .disabled(model.isScanning)
+            UpdateExclusionsButton(model: model)
         }
     }
 
@@ -73,9 +82,9 @@ struct ExclusionListView: View {
             }
             .width(80)
             TableColumn("Spotlight") { record in
-                Text(record.isSpotlightTarget ? "除外" : "対象外")
+                Text(record.isSpotlightTarget ? "除外対象" : "対象外")
                     .foregroundStyle(record.isSpotlightTarget ? .primary : .secondary)
-                    .help(record.isSpotlightTarget ? "" : "名前が . で始まるフォルダは、もともと Spotlight に登録されません")
+                    .help(record.isSpotlightTarget ? model.spotlightState.summary : "名前が . で始まるフォルダは、もともと Spotlight に登録されません")
             }
             .width(64)
             TableColumn("日時", value: \.excludedAt) { record in
@@ -128,7 +137,7 @@ struct ExclusionListView: View {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = true
         panel.prompt = "除外する"
-        panel.message = "Time Machine と Spotlight から外すフォルダを選んでください"
+        panel.message = "Time Machine のバックアップから除外するフォルダを選んでください。Spotlight の除外が有効な場合は、名前が「.」で始まらないフォルダを検索からも除外します。"
         guard panel.runModal() == .OK else { return }
         let urls = panel.urls
         Task { await model.addManual(urls) }

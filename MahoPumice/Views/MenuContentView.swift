@@ -6,8 +6,41 @@ struct MenuContentView: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Text(lastScanText)
-        Text(model.spotlightState.summary)
+        Section("Mac の状態") {
+            systemStatus
+            Button("メモリ診断…") { open(WindowID.memory) }
+                .keyboardShortcut("m", modifiers: [.command, .shift])
+            Button(model.disk.scanningRoot == nil ? "ディスク使用量…" : "ディスク使用量（スキャン中）…") { open(WindowID.disk) }
+                .keyboardShortcut("d")
+        }
+
+        Section("Time Machine・Spotlight の除外") {
+            exclusionStatus
+            UpdateExclusionsButton(model: model)
+                .keyboardShortcut("r")
+            Button("除外管理…") { open(WindowID.exclusions) }
+                .keyboardShortcut("l")
+            if model.data.isPaused {
+                Button("自動除外を再開") {
+                    Task { await model.resume() }
+                }
+                .disabled(model.isCleaningUp)
+            }
+        }
+
+        Divider()
+
+        if !model.errors.isEmpty {
+            Text("⚠️ 設定の「一般」でエラーを確認してください")
+        }
+        Button("設定…") { open(WindowID.settings) }
+            .keyboardShortcut(",")
+        Button("MahoPumice を終了") { NSApp.terminate(nil) }
+            .keyboardShortcut("q")
+    }
+
+    @ViewBuilder
+    private var systemStatus: some View {
         if let space = model.disk.homeSpace {
             Text("ホームの空き容量　\(space.free.diskSize) / \(space.total.diskSize)")
         }
@@ -20,47 +53,23 @@ struct MenuContentView: View {
         ForEach(loadLines, id: \.self) { line in
             Text(line)
         }
-        if model.data.isPaused {
-            Text("自動実行は停止中")
-        }
-        if !model.errors.isEmpty || !model.unreadableRoots.isEmpty {
-            Text("⚠️ 確認が必要な項目があります（設定を開いてください）")
-        }
-
-        Divider()
-
-        Button(model.isScanning ? "探しています…" : "今すぐ探す") {
-            Task { await model.scanNow() }
-        }
-        .disabled(model.isScanning || model.isCleaningUp)
-        .keyboardShortcut("r")
-
-        Button("除外管理…") { open(WindowID.exclusions) }
-            .keyboardShortcut("l")
-        Button("メモリ診断…") { open(WindowID.memory) }
-            .keyboardShortcut("m", modifiers: [.command, .shift])
-        Button(model.disk.scanningRoot == nil ? "ディスク使用量…" : "ディスク使用量（スキャン中）…") { open(WindowID.disk) }
-            .keyboardShortcut("d")
-        Button("設定…") { open(WindowID.settings) }
-            .keyboardShortcut(",")
-
-        if model.data.isPaused {
-            Button("自動実行を再開") {
-                Task { await model.resume() }
-            }
-            .disabled(model.isCleaningUp)
-        }
-
-        Divider()
-
-        Button("MahoPumice を終了") { NSApp.terminate(nil) }
-            .keyboardShortcut("q")
     }
 
-    private var lastScanText: String {
-        guard let last = model.data.lastScanAt else { return "まだ探していません" }
-        let time = last.formatted(date: .numeric, time: .shortened)
-        return "最終実行: \(time)（新規 \(model.data.lastScanNewCount) 件）"
+    @ViewBuilder
+    private var exclusionStatus: some View {
+        if let last = model.data.lastScanAt {
+            Text("前回の除外更新　\(last.formatted(date: .numeric, time: .shortened))")
+            Text("Time Machine: 追加・再適用 \(model.data.lastScanNewCount) 件")
+        } else {
+            Text("除外対象はまだ更新していません")
+        }
+        Text(model.spotlightState.summary)
+        if model.data.isPaused {
+            Text("自動除外は停止中")
+        }
+        if !model.unreadableRoots.isEmpty {
+            Text("⚠️ 読めないフォルダがあります（設定の「権限」）")
+        }
     }
 
     private var loadLines: [String] {

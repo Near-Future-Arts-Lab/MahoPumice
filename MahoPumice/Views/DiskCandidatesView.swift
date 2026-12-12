@@ -198,7 +198,10 @@ struct DiskCandidatesView: View {
                         Text(item.bytes.diskSize)
                         if !query.isEmpty { Text(item.kind.title).lineLimit(1) }
                         if item.canMoveToTrash { Text("移動可") }
-                        if excluded { Text("除外中").help("MahoPumice の除外一覧に登録済みです") }
+                        if excluded {
+                            Text("バックアップ除外中")
+                                .help("Time Machine のバックアップから除外されています。整理候補としては選択できます。")
+                        }
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)

@@ -10,7 +10,7 @@ struct SettingsView: View {
             GeneralSettingsView(model: model)
                 .tabItem { Label("一般", systemImage: "gearshape") }
             TargetSettingsView(model: model)
-                .tabItem { Label("探す場所と名前", systemImage: "folder") }
+                .tabItem { Label("除外ルール", systemImage: "folder") }
             PermissionSettingsView(model: model)
                 .tabItem { Label("権限", systemImage: "lock.shield") }
         }
@@ -29,14 +29,6 @@ private struct GeneralSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Picker("探す間隔", selection: Binding(
-                    get: { model.data.settings.intervalMinutes },
-                    set: { model.setInterval(minutes: $0) }
-                )) {
-                    ForEach(AppSettings.intervalChoices, id: \.self) { minutes in
-                        Text(Self.intervalLabel(minutes)).tag(minutes)
-                    }
-                }
                 Toggle("ログイン時に起動", isOn: Binding(
                     get: { model.isLoginItemEnabled },
                     set: { model.setLoginItem(enabled: $0) }
@@ -56,17 +48,31 @@ private struct GeneralSettingsView: View {
                 if let error = model.disk.alerts.error {
                     Text(error).font(.caption).foregroundStyle(.red)
                 }
-                if model.data.isPaused {
-                    HStack {
-                        Text("自動実行は停止中です")
-                        Spacer()
-                        Button("再開") { Task { await model.resume() } }
-                    }
-                }
             }
 
-            Section("後始末") {
-                Text("自動実行を止め、このユーザーがアプリで付けた Time Machine と Spotlight の除外を外します。「既存」の Time Machine 除外は残します。ほかのユーザーの管理対象が残っている間は、補助プログラムの登録を維持します。")
+            Section("Time Machine・Spotlight の除外") {
+                Picker("自動除外の間隔", selection: Binding(
+                    get: { model.data.settings.intervalMinutes },
+                    set: { model.setInterval(minutes: $0) }
+                )) {
+                    ForEach(AppSettings.intervalChoices, id: \.self) { minutes in
+                        Text(Self.intervalLabel(minutes)).tag(minutes)
+                    }
+                }
+                if model.data.isPaused {
+                    HStack {
+                        Text("自動除外は停止中です")
+                        Spacer()
+                        Button("自動除外を再開") { Task { await model.resume() } }
+                    }
+                }
+                Text("「除外ルール」で指定した場所とフォルダ名を使って、除外対象を定期的に更新します。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("除外の一括解除") {
+                Text("自動除外を止め、このユーザーがアプリで付けた Time Machine と Spotlight の除外を外します。「既存」の Time Machine 除外は残します。ほかのユーザーの管理対象が残っている間は、補助プログラムの登録を維持します。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Button(model.isCleaningUp ? "除外を外しています…" : "このアプリが付けた除外をすべて外す…", role: .destructive) {
@@ -83,7 +89,7 @@ private struct GeneralSettingsView: View {
                 Task { await model.removeAllExclusions() }
             }
         } message: {
-            Text("自動実行を止め、\(model.data.records.count) 件の記録を整理します。解除に失敗した項目は記録に残るので、もう一度お試しください。")
+            Text("自動除外を止め、\(model.data.records.count) 件の記録を整理します。解除に失敗した項目は記録に残るので、もう一度お試しください。")
         }
     }
 
@@ -92,7 +98,7 @@ private struct GeneralSettingsView: View {
     }
 }
 
-// MARK: - 探す場所と名前
+// MARK: - 除外ルール
 
 private struct TargetSettingsView: View {
     let model: AppModel
@@ -103,7 +109,7 @@ private struct TargetSettingsView: View {
 
     var body: some View {
         Form {
-            Section("探す場所") {
+            Section("除外対象を探す場所") {
                 ForEach(model.data.settings.searchRoots, id: \.self) { root in
                     HStack {
                         Text(root.abbreviatedPath)
@@ -141,7 +147,7 @@ private struct TargetSettingsView: View {
             } header: {
                 Text("除外するフォルダ名")
             } footer: {
-                Text("名前が完全に一致したフォルダを除外し、その中は探しません。名前が . で始まらないものは Spotlight からも外します。")
+                Text("名前が完全に一致したフォルダを Time Machine のバックアップから除外し、その中は探しません。Spotlight の除外が有効な場合は、名前が「.」で始まらないフォルダを検索からも除外します。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -189,7 +195,7 @@ private struct TargetSettingsView: View {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = true
         panel.prompt = "追加"
-        panel.message = "node_modules などを探す場所を選んでください"
+        panel.message = "除外対象のフォルダを探す場所を選んでください"
         guard panel.runModal() == .OK else { return }
         model.addSearchRoots(panel.urls)
     }
@@ -235,7 +241,7 @@ private struct PermissionSettingsView: View {
             }
 
             if !model.unreadableRoots.isEmpty {
-                Section("読めなかった探す場所") {
+                Section("除外対象の検索で読み取れなかった場所") {
                     ForEach(model.unreadableRoots, id: \.self) { root in
                         Text(root.abbreviatedPath)
                     }

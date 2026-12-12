@@ -46,13 +46,13 @@ struct DiskExplorerView: View {
                 Text(folder.bytes.diskSize).monospacedDigit().fixedSize()
                 Spacer()
                 Button("Finder") { revealInFinder(folder.path) }
-                Menu("除外管理", systemImage: "folder.badge.minus") {
+                Menu("Time Machine・Spotlight の除外管理", systemImage: "folder.badge.minus") {
                     exclusionAction(folder.path)
-                    Button("除外管理を開く") { openWindow(id: WindowID.exclusions) }
+                    Button("Time Machine・Spotlight の除外管理を開く") { openWindow(id: WindowID.exclusions) }
                 }
                 .labelStyle(.iconOnly)
                 .fixedSize()
-                .help("除外管理")
+                .help("Time Machine・Spotlight の除外管理")
                 Picker("表示", selection: $showList) {
                     Image(systemName: "rectangle.split.2x2").accessibilityLabel("ツリーマップ").tag(false)
                     Image(systemName: "list.bullet").accessibilityLabel("一覧").tag(true)
@@ -106,7 +106,7 @@ struct DiskExplorerView: View {
         }
         .padding()
         .confirmationDialog(
-            "MahoPumice の除外に追加しますか？",
+            "このフォルダをバックアップから除外しますか？",
             isPresented: Binding(get: { pendingExclusion != nil }, set: { if !$0 { pendingExclusion = nil } }),
             presenting: pendingExclusion
         ) { path in
@@ -122,18 +122,18 @@ struct DiskExplorerView: View {
             }
             Button("キャンセル", role: .cancel) {}
         } message: { path in
-            Text("\(path)\nこのフォルダ全体を Time Machine のバックアップから外します。名前が「.」で始まらない場合は Spotlight の除外対象にもなります。")
+            Text("\(path)\nこのフォルダ全体を Time Machine のバックアップから除外します。Spotlight の除外が有効な場合は、名前が「.」で始まらないフォルダを検索からも除外します。")
         }
     }
 
     @ViewBuilder
     private func exclusionAction(_ path: String) -> some View {
         if model.data.records.contains(where: { $0.path == path }) {
-            Text("MahoPumice で除外中")
+            Text("Time Machine のバックアップから除外中")
         } else if model.disk.isRestored {
             Text("追加するには再スキャンしてください")
         } else if path != "/", path != NSHomeDirectory() {
-            Button("MahoPumice の除外に追加…") { pendingExclusion = path }
+            Button("バックアップから除外…") { pendingExclusion = path }
                 .disabled(model.isScanning || model.isCleaningUp)
         }
     }
