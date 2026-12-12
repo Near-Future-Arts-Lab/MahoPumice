@@ -53,6 +53,20 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.dtsuka.MacMainte
         PRODUCT_NAME: MacMainte
 
+  # 起動時の自動探索や補助プログラムの登録を行わず、モデルだけをテストする。
+  MacMainteTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - MacMainteTests
+      - MacMainte/Models
+      - MacMainte/Services
+    dependencies:
+      - package: MacMainteKit
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+
   MacMainteHelper:
     type: tool
     platform: macOS
@@ -76,3 +90,6 @@ schemes:
         MacMainte: all
     run:
       config: Debug
+    test:
+      targets:
+        - MacMainteTests
