@@ -3,22 +3,21 @@ import Observation
 import UserNotifications
 
 @MainActor
-protocol DiskSpaceNotifying {
+protocol SystemNotifying {
     func requestPermission() async throws -> Bool
-    func notify(free: Int64) async throws
+    func notify(id: String, title: String, body: String) async throws
 }
 
-struct DiskSpaceNotifier: DiskSpaceNotifying {
+struct SystemNotifier: SystemNotifying {
     func requestPermission() async throws -> Bool {
         try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
     }
 
-    func notify(free: Int64) async throws {
+    func notify(id: String, title: String, body: String) async throws {
         let content = UNMutableNotificationContent()
-        content.title = "ディスクの空き容量が少なくなっています"
-        let size = ByteCountFormatter.string(fromByteCount: free, countStyle: .file)
-        content.body = "ホームのあるディスクの空きは \(size) です。メニューの「ディスク使用量」で内訳を確認できます。"
-        let request = UNNotificationRequest(identifier: "low-disk-space", content: content, trigger: nil)
+        content.title = title
+        content.body = body
+        let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
         try await UNUserNotificationCenter.current().add(request)
     }
 }
@@ -28,14 +27,15 @@ struct DiskSpaceNotifier: DiskSpaceNotifying {
 final class DiskSpaceAlerts {
     static let choices = [10, 20, 50, 100]
     private let defaults: UserDefaults
-    private let notifier: any DiskSpaceNotifying
+    private let notifier: any SystemNotifying
+    @ObservationIgnored private var low = SustainedCondition()
     private let thresholdKey = "lowSpaceThresholdGB"
     private let warnedKey = "hasWarnedAboutLowSpace"
     private(set) var threshold: Int
     private(set) var requesting = false
     private(set) var error: String?
 
-    init(defaults: UserDefaults = .standard, notifier: any DiskSpaceNotifying = DiskSpaceNotifier()) {
+    init(defaults: UserDefaults = .standard, notifier: any SystemNotifying = SystemNotifier()) {
         self.defaults = defaults
         self.notifier = notifier
         let saved = defaults.integer(forKey: thresholdKey)
@@ -56,6 +56,7 @@ final class DiskSpaceAlerts {
                 }
             }
             defaults.set(false, forKey: warnedKey)
+            low = SustainedCondition()
             threshold = value
             defaults.set(value, forKey: thresholdKey)
             if let free { await check(free: free) }
@@ -70,17 +71,25 @@ final class DiskSpaceAlerts {
         defaults.set(false, forKey: warnedKey)
     }
 
-    func check(free: Int64) async {
+    func check(free: Int64?, at date: Date = Date(), interrupted: Bool = false) async {
+        if interrupted { low = SustainedCondition() }
         guard threshold > 0 else { return }
+        guard let free else {
+            low = SustainedCondition()
+            return
+        }
         guard free < Int64(threshold) * 1_000_000_000 else {
+            low = SustainedCondition()
             if defaults.bool(forKey: warnedKey) { defaults.set(false, forKey: warnedKey) }
             return
         }
         // アプリを再起動しても空き容量が回復するまでは再通知しない。
-        guard !defaults.bool(forKey: warnedKey) else { return }
+        guard !defaults.bool(forKey: warnedKey), low.update(true, at: date) else { return }
         defaults.set(true, forKey: warnedKey)
         do {
-            try await notifier.notify(free: free)
+            let size = ByteCountFormatter.string(fromByteCount: free, countStyle: .file)
+            try await notifier.notify(id: "low-disk-space", title: "ディスクの空き容量が少ない状態が5分以上続いています",
+                                      body: "ホームのあるディスクの空きは \(size) です。メニューの「ディスク使用量」で内訳を確認できます。")
             error = nil
         } catch {
             defaults.set(false, forKey: warnedKey)

@@ -33,6 +33,14 @@ private struct GeneralSettingsView: View {
                     get: { model.isLoginItemEnabled },
                     set: { model.setLoginItem(enabled: $0) }
                 ))
+                Toggle("高負荷が続いたときに通知", isOn: Binding(
+                    get: { model.health.enabled },
+                    set: { value in Task { await model.health.configure(value) } }
+                ))
+                .disabled(model.health.requesting)
+                if let error = model.health.error {
+                    Text(error).font(.caption).foregroundStyle(.red)
+                }
                 Picker("ホームの空き容量を通知", selection: Binding(
                     get: { model.disk.alerts.threshold },
                     set: { value in
@@ -48,6 +56,8 @@ private struct GeneralSettingsView: View {
                 if let error = model.disk.alerts.error {
                     Text(error).font(.caption).foregroundStyle(.red)
                 }
+                Text("CPU・メモリ圧迫・ディスク I/O・熱状態・空き容量は約5分、常駐プロセスの CPU 負荷は約10分続いた場合に通知します。空き容量は個別に設定できます。")
+                    .font(.caption).foregroundStyle(.secondary)
             }
 
             Section("Time Machine・Spotlight の除外") {

@@ -22,13 +22,14 @@ final class ProcessLoadMonitor {
 
     private var task: Task<Void, Never>?
     private var previous: ProcessSnapshot?
+    private var lastDate: Date?
     private var history: [LoadInterval] = []
 
-    func start(onUpdate: @escaping @MainActor (ProcessLoadState) -> Void) {
+    func start(onUpdate: @escaping @MainActor (ProcessLoadState) async -> Void) {
         guard task == nil else { return }
         task = Task { [weak self] in
             while let self {
-                onUpdate(await measure())
+                await onUpdate(await measure())
                 do {
                     try await Task.sleep(for: Self.sampleInterval)
                 } catch {
@@ -43,10 +44,20 @@ final class ProcessLoadMonitor {
         do {
             snapshot = try await Task.detached(priority: .utility) { try Self.readSnapshot() }.value
         } catch {
+            previous = nil
+            history.removeAll()
             return .failed(error.localizedDescription)
         }
-        defer { previous = snapshot }
-        guard let previous else { return .measuring }
+        let now = Date()
+        defer {
+            previous = snapshot
+            lastDate = now
+        }
+        guard let previous, let lastDate, (0...420).contains(now.timeIntervalSince(lastDate)),
+              abs(now.timeIntervalSince(lastDate) - (snapshot.uptime - previous.uptime)) <= 5 else {
+            history.removeAll()
+            return .measuring
+        }
 
         let interval = ProcessLoadCalculator.interval(from: previous, to: snapshot)
         history.append(interval)

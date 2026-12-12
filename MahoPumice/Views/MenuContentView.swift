@@ -8,6 +8,8 @@ struct MenuContentView: View {
     var body: some View {
         Section("Mac の状態") {
             systemStatus
+            Button("総合診断…") { open(WindowID.diagnostics) }
+                .keyboardShortcut("g", modifiers: [.command, .shift])
             Button("メモリ診断…") { open(WindowID.memory) }
                 .keyboardShortcut("m", modifiers: [.command, .shift])
             Button(model.disk.scanningRoot == nil ? "ディスク使用量…" : "ディスク使用量（スキャン中）…") { open(WindowID.disk) }
@@ -43,6 +45,9 @@ struct MenuContentView: View {
     private var systemStatus: some View {
         if let space = model.disk.homeSpace {
             Text("ホームの空き容量　\(space.free.diskSize) / \(space.total.diskSize)")
+        }
+        if let health = model.health.latest {
+            Text("CPU \(health.cpuText)　熱状態 \(health.thermalText)")
         }
         if let snapshot = model.memory.latest {
             Text("メモリ圧迫　\(snapshot.pressure.label)　スワップ \(snapshot.swap?.memorySize ?? "不明")")

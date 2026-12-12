@@ -10,6 +10,8 @@ import ServiceManagement
 final class AppModel {
     let disk: DiskUsageModel
     let memory: MemoryMonitor
+    let health = HealthMonitor()
+    let session: WorkSession
     private(set) var data: AppData
     private(set) var isScanning = false
     private(set) var isCleaningUp = false
@@ -41,6 +43,7 @@ final class AppModel {
         backup: any BackupExclusionManaging = BackupExclusion()
     ) {
         self.store = store
+        session = WorkSession(file: store.workPresets)
         disk = DiskUsageModel(store: store.diskReports)
         memory = MemoryMonitor(store: store.memoryHistory)
         self.spotlight = spotlight
@@ -52,7 +55,8 @@ final class AppModel {
     // MARK: - 起動と定期実行
 
     func start() {
-        disk.start()
+        Task { await disk.restore() }
+        health.start(disk: disk)
         memory.start()
         scheduler.observeWake { [weak self] in
             guard let self else { return }
@@ -68,6 +72,7 @@ final class AppModel {
         // 負荷の測定は読むだけなので、自動実行を止めているときも続ける
         loadMonitor.start { [weak self] state in
             self?.processLoad = state
+            await self?.health.recordProcesses(state)
         }
         Task {
             await refreshSpotlightState()

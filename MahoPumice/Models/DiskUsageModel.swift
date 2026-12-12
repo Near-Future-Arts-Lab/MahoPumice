@@ -36,21 +36,9 @@ final class DiskUsageModel {
     private(set) var lastMovedRoot: URL?
     var message: String?
     @ObservationIgnored private var worker: Task<DiskReport, Error>?
-    @ObservationIgnored private var monitor: Task<Void, Never>?
 
     init(store: DiskReportStore) {
         self.store = store
-    }
-
-    func start() {
-        guard monitor == nil else { return }
-        monitor = Task { [weak self] in
-            while !Task.isCancelled, self != nil {
-                self?.refreshSpace()
-                try? await Task.sleep(for: .seconds(300))
-            }
-        }
-        Task { await restore() }
     }
 
     func restore() async {
@@ -58,11 +46,9 @@ final class DiskUsageModel {
         setReport(saved, restored: true)
     }
 
-    private func refreshSpace() {
-        homeSpace = VolumeSpace(at: FileManager.default.homeDirectoryForCurrentUser)
-        if let space = homeSpace {
-            Task { await alerts.check(free: space.free) }
-        }
+    func updateSpace(_ space: VolumeSpace?, interrupted: Bool = false) {
+        homeSpace = space
+        Task { await alerts.check(free: space?.free, interrupted: interrupted) }
     }
 
     private func setReport(_ value: DiskReport?, restored: Bool) {
@@ -108,7 +94,7 @@ final class DiskUsageModel {
                 guard !task.isCancelled else { return }
                 setReport(result, restored: false)
                 lastMovedRoot = nil
-                refreshSpace()
+                updateSpace(VolumeSpace(at: FileManager.default.homeDirectoryForCurrentUser))
                 do {
                     try await store.save(result)
                 } catch {

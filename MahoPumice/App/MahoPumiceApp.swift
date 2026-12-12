@@ -4,6 +4,7 @@ import SwiftUI
 enum WindowID {
     static let exclusions = "exclusion-list"
     static let disk = "disk-usage"
+    static let diagnostics = "diagnostics"
     static let memory = "memory"
     static let settings = "settings"
 }
@@ -32,6 +33,12 @@ struct MahoPumiceApp: App {
         .defaultLaunchBehavior(.suppressed)
         .defaultSize(width: 1120, height: 700)
 
+        Window("総合診断", id: WindowID.diagnostics) {
+            DiagnosticsView(model: appDelegate.model)
+        }
+        .defaultLaunchBehavior(appDelegate.verifyingDiagnostics ? .presented : .suppressed)
+        .defaultSize(width: 1040, height: 680)
+
         Window("メモリ診断", id: WindowID.memory) {
             MemoryView(monitor: appDelegate.model.memory)
         }
@@ -50,12 +57,14 @@ struct MahoPumiceApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     #if DEBUG
     let verifyingMemory = CommandLine.arguments.contains("--verify-memory")
+    let verifyingDiagnostics = CommandLine.arguments.contains("--verify-diagnostics")
     #else
     let verifyingMemory = false
+    let verifyingDiagnostics = false
     #endif
     private var migrationError: Error?
     lazy var model: AppModel = {
-        if !verifyingMemory {
+        if !verifyingMemory && !verifyingDiagnostics {
             let store = StateStore()
             do {
                 try store.prepareForLaunch()
@@ -78,6 +87,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.informativeText = "\(migrationError.localizedDescription)\n旧版のデータは残っています。保存先の状態を確認してから、MahoPumice を開き直してください。"
             alert.runModal()
             NSApp.terminate(nil)
+        } else if verifyingDiagnostics {
+            Task { await model.health.refresh() }
         } else if verifyingMemory {
             model.memory.start()
         } else {
