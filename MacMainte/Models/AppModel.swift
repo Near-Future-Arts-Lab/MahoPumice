@@ -16,9 +16,11 @@ final class AppModel {
     private(set) var errors: [String] = []
     private(set) var spotlightState: SpotlightState = .notRegistered
     private(set) var isLoginItemEnabled = false
+    private(set) var processLoad: ProcessLoadState = .measuring
 
     @ObservationIgnored private let store = StateStore()
     @ObservationIgnored private let scheduler = ScanScheduler()
+    @ObservationIgnored private let loadMonitor = ProcessLoadMonitor()
     @ObservationIgnored private let spotlight = SpotlightService()
     @ObservationIgnored private let homeDirectory = NSHomeDirectory()
     @ObservationIgnored private let logger = Logger(subsystem: "com.dtsuka.MacMainte", category: "model")
@@ -39,6 +41,10 @@ final class AppModel {
             }
         }
         reschedule()
+        // 負荷の測定は読むだけなので、自動実行を止めているときも続ける
+        loadMonitor.start { [weak self] state in
+            self?.processLoad = state
+        }
         Task {
             await refreshSpotlightState()
             if !data.isPaused {

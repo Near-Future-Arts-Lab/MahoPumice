@@ -62,6 +62,15 @@ enum SpotlightState: Equatable, Sendable {
     }
 }
 
+/// 常駐プロセスの負荷の測定結果
+enum ProcessLoadState: Equatable, Sendable {
+    /// 比べる相手になる1回目の測定しかまだない
+    case measuring
+    /// latest は直近の測定の間の負荷。sustained はしきい値以上が続いているもの
+    case measured(latest: LoadInterval, sustained: [SustainedLoad])
+    case failed(String)
+}
+
 extension ExclusionKind {
     var label: String {
         switch self {

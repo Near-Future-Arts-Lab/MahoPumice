@@ -8,6 +8,9 @@ struct MenuContentView: View {
     var body: some View {
         Text(lastScanText)
         Text(model.spotlightState.summary)
+        ForEach(loadLines, id: \.self) { line in
+            Text(line)
+        }
         if model.data.isPaused {
             Text("自動実行は停止中")
         }
@@ -44,6 +47,36 @@ struct MenuContentView: View {
         guard let last = model.data.lastScanAt else { return "まだ探していません" }
         let time = last.formatted(date: .abbreviated, time: .shortened)
         return "最終実行: \(time)（新規 \(model.data.lastScanNewCount) 件）"
+    }
+
+    private var loadLines: [String] {
+        switch model.processLoad {
+        case .measuring:
+            return ["常駐プロセスの負荷: 測定中（起動から5分後に表示）"]
+        case .failed(let message):
+            return ["常駐プロセスの負荷: 測れませんでした（\(message)）"]
+        case .measured(let latest, let sustained):
+            guard sustained.isEmpty else {
+                return sustained.prefix(3).map { load in
+                    "⚠️ \(load.name) が \(percentText(load.cpuPercent)) 前後で \(durationText(load.duration))続いています"
+                }
+            }
+            let period = "直近\(durationText(latest.duration))"
+            // 1% 未満はほぼ動いていないので、名前を出さない
+            guard let top = latest.loads.first, top.cpuPercent >= 1 else {
+                return ["常駐プロセスの負荷（\(period)）: ほぼなし"]
+            }
+            return ["常駐プロセスの負荷（\(period)）: 最大 \(top.name) \(percentText(top.cpuPercent))"]
+        }
+    }
+
+    private func percentText(_ percent: Double) -> String {
+        "\(Int(percent.rounded()))%"
+    }
+
+    private func durationText(_ seconds: TimeInterval) -> String {
+        let minutes = Int((seconds / 60).rounded())
+        return minutes < 60 ? "\(minutes)分" : "\(minutes / 60)時間\(minutes % 60)分"
     }
 
     private func open(_ id: String) {
