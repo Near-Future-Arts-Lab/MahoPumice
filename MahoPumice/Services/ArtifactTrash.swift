@@ -3,8 +3,9 @@ import MahoPumiceKit
 
 enum ArtifactTrash {
     struct Result: Sendable {
-        var moved = 0
+        var movedPaths: Set<String> = []
         var failures: [String] = []
+        var moved: Int { movedPaths.count }
 
         var summary: String {
             var text = "\(moved) 件をゴミ箱に移動しました。"
@@ -25,7 +26,7 @@ enum ArtifactTrash {
             do {
                 let url = try item.validatedTrashURL()
                 try trash(url)
-                result.moved += 1
+                result.movedPaths.insert(item.path)
             } catch {
                 result.failures.append("\(item.path)　\(error.localizedDescription)")
             }

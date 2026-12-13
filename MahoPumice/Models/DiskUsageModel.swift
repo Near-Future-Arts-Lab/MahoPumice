@@ -33,7 +33,6 @@ final class DiskUsageModel {
     private(set) var progress: DiskScanProgress?
     private(set) var isCancelling = false
     private(set) var isMoving = false
-    private(set) var lastMovedRoot: URL?
     var message: String?
     @ObservationIgnored private var worker: Task<DiskReport, Error>?
 
@@ -93,7 +92,6 @@ final class DiskUsageModel {
                 let result = try await task.value
                 guard !task.isCancelled else { return }
                 setReport(result, restored: false)
-                lastMovedRoot = nil
                 updateSpace(VolumeSpace(at: FileManager.default.homeDirectoryForCurrentUser))
                 do {
                     try await store.save(result)
@@ -115,22 +113,26 @@ final class DiskUsageModel {
     }
 
     func moveToTrash(_ paths: Set<String>, scannedAt: Date) async {
-        guard let report, !isRestored, report.scannedAt == scannedAt, !paths.isEmpty,
+        guard let report, report.scannedAt == scannedAt, !paths.isEmpty,
               worker == nil, !isMoving else { return }
+        let restored = isRestored
         let items = report.candidates.filter { paths.contains($0.path) }
-        guard items.count == paths.count, items.allSatisfy(\.canMoveToTrash) else { return }
+        guard items.count == paths.count,
+              items.allSatisfy({ restored ? $0.kind.isMovableArtifact : $0.canMoveToTrash }) else { return }
         isMoving = true
         defer { isMoving = false }
         let result = await Task.detached(priority: .userInitiated) {
-            ArtifactTrash.move(items)
+            // 前回の結果は保存後に変わっている可能性があるため、選んだフォルダだけを今の状態で照合する。
+            ArtifactTrash.move(restored ? items.map { $0.reverified() } : items)
         }.value
         if result.moved > 0 {
-            lastMovedRoot = URL(fileURLWithPath: report.root.path)
-            setReport(nil, restored: false)
+            // ホーム全体の再スキャンは時間がかかるため、移動した分を差し引いて結果を使い続ける。
+            let updated = report.removing(result.movedPaths)
+            setReport(updated, restored: restored)
             do {
-                try await store.clear()
+                try await store.save(updated)
             } catch {
-                message = result.summary + "\n前回の結果を消去できませんでした。再スキャンしてください。"
+                message = result.summary + "\n更新した結果を保存できませんでした。\(error.localizedDescription)"
                 return
             }
         }

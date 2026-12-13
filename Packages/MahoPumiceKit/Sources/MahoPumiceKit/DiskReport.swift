@@ -34,6 +34,32 @@ public struct DiskReport: Codable, Sendable {
     }
 }
 
+extension DiskReport {
+    /// ゴミ箱に移動したフォルダを結果から外し、上の階層の容量から差し引く。
+    /// 長時間かかる再スキャンをせずに、移動後も結果を使い続けるためのもの。
+    public func removing(_ paths: Set<String>) -> DiskReport {
+        func isInside(_ path: String, _ parent: String) -> Bool { path == parent || path.hasPrefix(parent + "/") }
+        // 入れ子で選ばれていても二重に差し引かないよう、いちばん外側だけを数える。
+        let removed = candidates.filter { item in
+            paths.contains(item.path) && !paths.contains { $0 != item.path && isInside(item.path, $0) }
+        }
+        func isRemoved(_ path: String) -> Bool { removed.contains { isInside(path, $0.path) } }
+        func freed(under path: String) -> Int64 {
+            removed.filter { isInside($0.path, path) }.reduce(0) { $0 + $1.bytes }
+        }
+        func prune(_ folder: DiskFolder) -> DiskFolder {
+            DiskFolder(path: folder.path, bytes: folder.bytes - freed(under: folder.path), category: folder.category,
+                       children: folder.children.filter { !isRemoved($0.path) }.map(prune))
+        }
+        var sizes = trackedSizes.filter { !isRemoved($0.key) }
+        for (path, bytes) in sizes { sizes[path] = bytes - freed(under: path) }
+        return DiskReport(
+            root: prune(root), space: space, scannedAt: scannedAt, elapsed: elapsed, skippedCount: skippedCount,
+            candidates: candidates.filter { !isRemoved($0.path) }, trackedSizes: sizes
+        )
+    }
+}
+
 public struct DiskFolder: Codable, Identifiable, Sendable {
     public let path: String
     public let bytes: Int64

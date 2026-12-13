@@ -40,10 +40,6 @@ struct DiskUsageView: View {
                 } description: {
                     Text("フォルダの大きさと整理候補を集計します。ホーム全体のスキャンには数分かかることがあります。")
                 } actions: {
-                    if let previous = disk.lastMovedRoot, previous != home {
-                        Button("前の場所を再スキャン") { model.scanDisk(previous) }
-                            .help(previous.path)
-                    }
                     Button("フォルダを選択…", action: chooseRoot)
                     Button("ホームをスキャン") { model.scanDisk(home) }
                         .buttonStyle(.borderedProminent)
@@ -132,7 +128,7 @@ private struct DiskReportView: View {
                 DiskExplorerView(model: model, report: report, trail: $trail)
                     .frame(minWidth: 520)
                 DiskCandidatesView(model: model, report: report, selected: $selected, reveal: reveal)
-                    .frame(minWidth: 340, idealWidth: 380, maxWidth: 420)
+                    .frame(minWidth: 340, idealWidth: 380, maxWidth: .infinity)
             }
             if report.skippedCount > 0 {
                 Divider()

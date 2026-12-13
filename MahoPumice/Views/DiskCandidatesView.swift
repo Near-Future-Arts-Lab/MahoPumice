@@ -197,7 +197,10 @@ struct DiskCandidatesView: View {
                     HStack(spacing: 6) {
                         Text(item.bytes.diskSize)
                         if !query.isEmpty { Text(item.kind.title).lineLimit(1) }
-                        if item.canMoveToTrash { Text("移動可") }
+                        if isMovable(item) {
+                            Text("移動可")
+                                .help(model.disk.isRestored ? "移動の直前にフォルダを確認し、変わっていたものは移動しません。" : "")
+                        }
                         if excluded {
                             Text("バックアップ除外中")
                                 .help("Time Machine のバックアップから除外されています。整理候補としては選択できます。")
@@ -214,9 +217,14 @@ struct DiskCandidatesView: View {
         }
     }
 
+    /// 前回の結果は照合情報を持たないため、種類で判断して移動時に照合し直す。
+    private func isMovable(_ item: DiskCandidate) -> Bool {
+        model.disk.isRestored ? item.kind.isMovableArtifact : item.canMoveToTrash
+    }
+
     private func selectionSummary(_ selection: [DiskCandidate]) -> some View {
         let bytes = selection.reduce(0) { $0 + $1.bytes }
-        let movable = !selection.isEmpty && selection.allSatisfy(\.canMoveToTrash)
+        let movable = !selection.isEmpty && selection.allSatisfy(isMovable)
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("選択中 \(selection.count) 件").font(.headline)
@@ -231,9 +239,10 @@ struct DiskCandidatesView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if model.disk.isRestored {
-                Text("前回の結果です。ゴミ箱への移動には再スキャンが必要です。")
+                Text("前回の結果です。ゴミ箱に移動する直前に、選んだフォルダを今の状態で確認します。")
                     .font(.caption).foregroundStyle(.secondary)
-            } else if !selection.isEmpty {
+            }
+            if !selection.isEmpty {
                 if movable {
                     Button("選択した \(selection.count) 件をゴミ箱に移動…", role: .destructive) { confirming = true }
                         .disabled(model.isScanning || model.isCleaningUp)

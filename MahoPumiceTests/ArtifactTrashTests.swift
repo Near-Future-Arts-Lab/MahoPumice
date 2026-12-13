@@ -23,7 +23,7 @@ struct ArtifactTrashTests {
             if url.lastPathComponent == ".turbo" { throw CocoaError(.fileWriteNoPermission) }
         }
         #expect(calls.sorted() == [".turbo", "node_modules"])
-        #expect(result.moved == 1)
+        #expect(result.movedPaths == [root.appendingPathComponent("project/node_modules").path])
         #expect(result.failures.count == 3)
     }
 }
