@@ -27,6 +27,14 @@ struct MahoPumiceApp: App {
         }
         .defaultLaunchBehavior(.suppressed)
         .defaultSize(width: 900, height: 560)
+        .commands {
+            // ウインドウ表示中はメインメニューが出るため、⌘Q で常駐ごと終了しないようにする。
+            // 完全な終了はメニューバーのメニューから行う。
+            CommandGroup(replacing: .appTermination) {
+                Button("ウインドウをすべて閉じる") { appDelegate.closeAllWindows() }
+                    .keyboardShortcut("q")
+            }
+        }
 
         Window("ディスク使用量", id: WindowID.disk) {
             DiskUsageView(model: appDelegate.model)
@@ -87,6 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        startTrackingWindows()
         let model = self.model
         if let migrationError {
             // 空の除外一覧で自動同期すると既存の管理記録が失われるおそれがある。
@@ -101,6 +110,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             model.memory.start()
         } else {
             model.start()
+        }
+    }
+
+    // LSUIElement のアプリは ⌘+Tab に出ないため、ウインドウを開いている間だけ通常アプリとして振る舞う。
+    private func startTrackingWindows() {
+        let center = NotificationCenter.default
+        // 前面に来ずに表示されるウインドウもあるため、key になったときだけでなく見え方の変化でも判定する
+        center.addObserver(self, selector: #selector(windowDidChange(_:)),
+                           name: NSWindow.didBecomeKeyNotification, object: nil)
+        center.addObserver(self, selector: #selector(windowDidChange(_:)),
+                           name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        center.addObserver(self, selector: #selector(windowWillClose(_:)),
+                           name: NSWindow.willCloseNotification, object: nil)
+    }
+
+    @objc private func windowDidChange(_ notification: Notification) {
+        updateActivationPolicy(closingWindow: nil)
+    }
+
+    @objc private func windowWillClose(_ notification: Notification) {
+        // 閉じる通知の時点ではまだ表示中なので、閉じかけのウインドウを除いて数える
+        updateActivationPolicy(closingWindow: notification.object as? NSWindow)
+    }
+
+    func closeAllWindows() {
+        appWindows().forEach { $0.close() }
+    }
+
+    /// メニューバーの項目やポップアップはタイトルバーを持たないので、通常のウインドウだけを返す
+    private func appWindows() -> [NSWindow] {
+        NSApp.windows.filter { window in
+            window.styleMask.contains(.titled) && (window.isVisible || window.isMiniaturized)
+        }
+    }
+
+    private func updateActivationPolicy(closingWindow: NSWindow?) {
+        let hasAppWindow = appWindows().contains { $0 !== closingWindow }
+        let policy: NSApplication.ActivationPolicy = hasAppWindow ? .regular : .accessory
+        guard NSApp.activationPolicy() != policy else { return }
+        NSApp.setActivationPolicy(policy)
+        if policy == .regular {
+            // 切り替え直後は前面に来ないことがあるため、開いたウインドウを改めて前に出す
+            NSApp.activate()
         }
     }
 }
