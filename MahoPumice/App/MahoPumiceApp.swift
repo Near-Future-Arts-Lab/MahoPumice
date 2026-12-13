@@ -5,6 +5,7 @@ enum WindowID {
     static let exclusions = "exclusion-list"
     static let disk = "disk-usage"
     static let diagnostics = "diagnostics"
+    static let development = "development"
     static let memory = "memory"
     static let settings = "settings"
 }
@@ -38,6 +39,13 @@ struct MahoPumiceApp: App {
         }
         .defaultLaunchBehavior(appDelegate.verifyingDiagnostics ? .presented : .suppressed)
         .defaultSize(width: 1040, height: 680)
+
+        Window("開発環境", id: WindowID.development) {
+            DevelopmentView(model: appDelegate.model.session.development)
+                .frame(minWidth: 730, minHeight: 520)
+        }
+        .defaultLaunchBehavior(.suppressed)
+        .defaultSize(width: 820, height: 600)
 
         Window("メモリ診断", id: WindowID.memory) {
             MemoryView(monitor: appDelegate.model.memory)

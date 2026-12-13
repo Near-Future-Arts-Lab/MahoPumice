@@ -19,14 +19,18 @@ struct DevelopmentItem: Identifiable, Sendable {
     let title: String
     let project: String
     let startedAt: Date
+    /// ブラウザで開くための待受ポート（昇順）
+    let ports: [UInt16]
     let presetKey: String
     let id: String
 
-    init(target: Target, title: String, project: String, startedAt: Date, key: String, instance: String) {
+    init(target: Target, title: String, project: String, startedAt: Date, ports: [UInt16] = [],
+         key: String, instance: String) {
         self.target = target
         self.title = title
         self.project = project
         self.startedAt = startedAt
+        self.ports = ports
         // プリセットには作業パスを保存しない。停止確認には同じプロジェクトの再起動も区別する ID を使う。
         presetKey = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
         id = "\(presetKey):\(instance)"
@@ -38,6 +42,11 @@ struct DevelopmentItem: Identifiable, Sendable {
         case .container: .container
         case .simulator: .simulator
         }
+    }
+
+    /// 待受ポートを localhost の URL にしたもの。HTTPS かどうかは判別できないため http で開く。
+    var browserURLs: [URL] {
+        ports.compactMap { URL(string: "http://localhost:\($0)") }
     }
 
     var detail: String {

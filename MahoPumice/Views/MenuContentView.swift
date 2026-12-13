@@ -10,6 +10,7 @@ struct MenuContentView: View {
             systemStatus
             Button("総合診断…") { open(WindowID.diagnostics) }
                 .keyboardShortcut("g", modifiers: [.command, .shift])
+            Button("開発環境…") { open(WindowID.development) }
             Button("メモリ診断…") { open(WindowID.memory) }
                 .keyboardShortcut("m", modifiers: [.command, .shift])
             Button(model.disk.scanningRoot == nil ? "ディスク使用量…" : "ディスク使用量（スキャン中）…") { open(WindowID.disk) }

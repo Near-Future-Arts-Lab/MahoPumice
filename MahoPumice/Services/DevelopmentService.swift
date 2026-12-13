@@ -127,6 +127,7 @@ enum DevelopmentService {
         return DevelopmentItem(target: .server(pid: pid, start: start), title: "\(name)　:\(portList)",
                                project: "PID \(pid)　\((directory as NSString).abbreviatingWithTildeInPath)",
                                startedAt: Date(timeIntervalSince1970: Double(start) / 1_000_000),
+                               ports: ports.sorted(),
                                key: "tcp\0\(executable)\0\(directory)\0\(portList)", instance: "\(pid):\(start)")
     }
 
@@ -224,7 +225,7 @@ extension DevelopmentService {
             let portList = ports.isEmpty ? "公開ポートなし" : ":" + ports.sorted().map(String.init).joined(separator: ", ")
             let project = [row.project ?? "", String(row.id.prefix(12))].filter { !$0.isEmpty }.joined(separator: "　")
             return DevelopmentItem(target: .container(row.id), title: "\(name)　\(portList)",
-                                   project: project, startedAt: start,
+                                   project: project, startedAt: start, ports: ports.sorted(),
                                    key: "docker\0\(socket)\0\(row.id)", instance: row.started)
         }
     }

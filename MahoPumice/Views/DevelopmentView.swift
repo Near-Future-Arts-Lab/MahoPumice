@@ -6,6 +6,7 @@ struct DevelopmentView: View {
     @State private var pending: [DevelopmentItem] = []
     @State private var confirming = false
     @State private var results: [String] = []
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -30,8 +31,13 @@ struct DevelopmentView: View {
                         if !items.isEmpty {
                             Section(kind.rawValue) {
                                 ForEach(items) { item in
-                                    Toggle(isOn: selected(item)) { row(item) }
-                                        .toggleStyle(.checkbox)
+                                    HStack {
+                                        Toggle(isOn: selected(item)) { row(item) }
+                                            .toggleStyle(.checkbox)
+                                        Spacer()
+                                        // チェックボックスのラベル内に置くと選択も切り替わるため、外に並べる
+                                        links(item)
+                                    }
                                 }
                             }
                         }
@@ -97,6 +103,16 @@ struct DevelopmentView: View {
         Binding(get: { selection.contains(item.id) }, set: { enabled in
             if enabled { selection.insert(item.id) } else { selection.remove(item.id) }
         })
+    }
+
+    private func links(_ item: DevelopmentItem) -> some View {
+        HStack(spacing: 6) {
+            ForEach(item.browserURLs, id: \.self) { url in
+                Button(":\(url.port ?? 0)", systemImage: "safari") { openURL(url) }
+                    .controlSize(.small)
+                    .help("\(url.absoluteString) をブラウザで開く")
+            }
+        }
     }
 
     private func row(_ item: DevelopmentItem) -> some View {
