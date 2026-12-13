@@ -51,6 +51,7 @@ struct MenuContentView: View {
             Text("CPU \(health.cpuText)　熱状態 \(health.thermalText)")
         }
         if let snapshot = model.memory.latest {
+            Text("使用中のメモリ　\(snapshot.used?.memorySize ?? "不明") / \(snapshot.total.memorySize)")
             Text("メモリ圧迫　\(snapshot.pressure.label)　スワップ \(snapshot.swap?.memorySize ?? "不明")")
         }
         if model.memory.error != nil {
