@@ -72,7 +72,7 @@ enum DevelopmentService {
         return result
     }
 
-    private static func processStart(_ pid: Int32) -> UInt64? {
+    static func processStart(_ pid: Int32) -> UInt64? {
         guard pid > 1, pid != getpid(), getuid() != 0 else { return nil }
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout.size(ofValue: info))

@@ -23,7 +23,11 @@ enum MemorySampler {
         // -F と -R でフレームワークや個々のメモリマップの走査を省く。
         let names = try run("/bin/ps", ["-axo", "pid=,comm="])
         let table = try run("/usr/bin/top", ["-l", "1", "-F", "-R", "-stats", "pid,ppid,mem,command"])
-        let processes = parse(table: table, names: names)
+        let processes = parse(table: table, names: names).map { process in
+            var process = process
+            if process.isAICommand { process.start = DevelopmentService.processStart(process.id) }
+            return process
+        }
         guard !processes.isEmpty else { throw Failure.empty }
         return MemorySnapshot(date: date, pressure: pressure, total: Int64(ProcessInfo.processInfo.physicalMemory),
                               used: vm?.used, compressed: vm?.compressed, swap: swap,

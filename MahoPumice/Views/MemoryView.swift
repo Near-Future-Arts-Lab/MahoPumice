@@ -35,6 +35,8 @@ struct MemoryView: View {
     @State private var selectedApp: String?
     @State private var aiOnly = false
     @State private var query = ""
+    // 終了した CLI のグループは再計測で一覧から消えるため、結果は詳細パネルの外に保持する。
+    @State private var terminationResults: [String] = []
 
     var body: some View {
         VStack(spacing: 0) {
@@ -53,6 +55,18 @@ struct MemoryView: View {
             }
             .labelsHidden().pickerStyle(.segmented).fixedSize().padding(.vertical, 12)
             Divider()
+            if !terminationResults.isEmpty {
+                HStack(alignment: .top) {
+                    ScrollView {
+                        Text(terminationResults.joined(separator: "\n")).frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                    }.frame(maxHeight: 76)
+                    Button("閉じる", systemImage: "xmark.circle") { terminationResults = [] }
+                        .labelStyle(.iconOnly).buttonStyle(.plain)
+                }
+                .font(.callout).padding(10).background(.blue.opacity(0.08))
+                Divider()
+            }
             pageContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
@@ -94,10 +108,19 @@ struct MemoryView: View {
         case .usage:
             if let snapshot = monitor.latest {
                 MemoryApplicationsView(snapshot: snapshot, growth: monitor.history.growth,
-                                       selection: $selectedApp, aiOnly: $aiOnly, query: $query) { name in
-                    metric = .application(name)
-                    page = .history
-                }
+                                       selection: $selectedApp, aiOnly: $aiOnly, query: $query,
+                                       showHistory: { name in
+                                           metric = .application(name)
+                                           page = .history
+                                       },
+                                       terminated: { results in
+                                           terminationResults = results
+                                           Task {
+                                               // SIGTERM 後の後片付けを待ってから計測し直す。
+                                               try? await Task.sleep(for: .seconds(1))
+                                               await monitor.refresh()
+                                           }
+                                       })
             } else if monitor.isBusy {
                 ProgressView("メモリを計測中…")
             } else {
@@ -145,6 +168,7 @@ private struct MemoryApplicationsView: View {
     @Binding var aiOnly: Bool
     @Binding var query: String
     let showHistory: (String) -> Void
+    let terminated: ([String]) -> Void
 
     private var filtered: [MemoryGroup] {
         snapshot.groups.filter { group in
@@ -197,7 +221,7 @@ private struct MemoryApplicationsView: View {
                 }
                 .frame(minWidth: 330, idealWidth: 400, maxWidth: 530)
                 if let selected {
-                    MemoryDetailView(group: selected, showHistory: showHistory)
+                    MemoryDetailView(group: selected, showHistory: showHistory, terminated: terminated)
                         .id(selected.id)
                 } else {
                     ContentUnavailableView("該当する項目がありません", systemImage: "magnifyingglass")
@@ -211,7 +235,10 @@ private struct MemoryApplicationsView: View {
 private struct MemoryDetailView: View {
     let group: MemoryGroup
     let showHistory: (String) -> Void
+    let terminated: ([String]) -> Void
     @State private var command: String?
+    @State private var pending: [MemoryGroup] = []
+    @State private var directories: [Int32: String] = [:]
 
     var body: some View {
         let branches = group.isAI ? group.commandGroups : []
@@ -228,11 +255,21 @@ private struct MemoryDetailView: View {
             }
             if group.isAI {
                 if !branches.isEmpty {
-                    Picker("実行単位", selection: Binding(get: { selected?.id }, set: { command = $0 })) {
-                        Text("すべてのプロセス").tag(String?.none)
-                        ForEach(branches) { branch in
-                            Text("\(branch.name)　\(branch.bytes.memorySize)").tag(Optional(branch.id))
+                    HStack {
+                        Picker("実行単位", selection: Binding(get: { selected?.id }, set: { command = $0 })) {
+                            Text("すべてのプロセス").tag(String?.none)
+                            ForEach(branches) { branch in
+                                Text("\(branch.name)　\(branch.bytes.memorySize)").tag(Optional(branch.id))
+                            }
                         }
+                        let targets = (selected.map { [$0] } ?? branches).filter { $0.root?.start != nil }
+                        Button(selected == nil ? "CLI をすべて終了…" : "この CLI を終了…") {
+                            directories = Dictionary(uniqueKeysWithValues: targets.compactMap { target in
+                                target.root.flatMap { root in CommandTerminator.workingDirectory(root.id).map { (root.id, $0) } }
+                            })
+                            pending = targets
+                        }
+                        .disabled(targets.isEmpty)
                     }
                 }
                 let node = processes.filter { $0.name == "node" }.count
@@ -255,5 +292,37 @@ private struct MemoryDetailView: View {
         }
         .padding(16)
         .frame(minWidth: 410, maxWidth: .infinity, maxHeight: .infinity)
+        .sheet(isPresented: Binding(get: { !pending.isEmpty }, set: { if !$0 { pending = [] } })) {
+            confirmation
+        }
+    }
+
+    private var confirmation: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("\(pending.count) 個の CLI を終了しますか？").font(.headline)
+            Text("作業中の会話や処理は中断されます。配下の MCP サーバーなども CLI と一緒に終了するのが通常です。計測後に入れ替わったプロセスには送りません。")
+                .fixedSize(horizontal: false, vertical: true)
+            List(pending) { target in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(target.name)　\(target.bytes.memorySize)").fontWeight(.medium).monospacedDigit()
+                    Text(target.root.flatMap { directories[$0.id] } ?? "作業フォルダ不明")
+                        .font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                }
+                .padding(.vertical, 3)
+            }
+            HStack {
+                Spacer()
+                Button("キャンセル", role: .cancel) { pending = [] }
+                    .keyboardShortcut(.cancelAction)
+                Button("終了を要求", role: .destructive) {
+                    let results = CommandTerminator.terminate(pending.compactMap(\.root))
+                    pending = []
+                    command = nil
+                    terminated(results)
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 570, height: 380)
     }
 }

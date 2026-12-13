@@ -21,6 +21,8 @@ struct MemoryProcess: Identifiable, Sendable {
     let name: String
     let application: String?
     let bytes: Int64
+    /// 終了前に PID の再利用を見分けるための起動時刻（µs）。AI CLI のみ計測時に記録する。
+    var start: UInt64?
     var isAICommand: Bool { ["claude", "codex", "gemini", "cursor-agent"].contains(name) }
 
     // comm は npm などが書き換えることがある。実行名と判定できる部分だけを残す。
@@ -49,11 +51,15 @@ struct MemoryGroup: Identifiable, Sendable {
     let name: String
     let bytes: Int64
     let processes: [MemoryProcess]
+    /// commandGroups で作ったグループの起点となる CLI。
+    var root: MemoryProcess? = nil
     var id: String { name }
 
     private static let aiApps: Set<String> = [
         "claude", "claude code", "chatgpt", "codex", "cursor", "gemini", "antigravity",
         "ollama", "lm studio", "windsurf", "copilot", "perplexity", "cursor-agent",
+        // Grok Build は Cursor の名称変更後の表示名。将来 .app 名が変わった場合に備える。
+        "grok build", "grok bot", "muse",
     ]
     var isAI: Bool {
         Self.aiApps.contains(name.lowercased()) || processes.contains { Self.aiApps.contains($0.name.lowercased()) }
@@ -76,7 +82,8 @@ struct MemoryGroup: Identifiable, Sendable {
         }
         return branches.compactMap { pid, items -> MemoryGroup? in
             guard let root = byPID[pid] else { return nil }
-            return MemoryGroup(name: "\(root.name)  PID \(pid)", bytes: items.reduce(0) { $0 + $1.bytes }, processes: items)
+            return MemoryGroup(name: "\(root.name)  PID \(pid)", bytes: items.reduce(0) { $0 + $1.bytes },
+                               processes: items, root: root)
         }.sorted { $0.bytes > $1.bytes }
     }
 

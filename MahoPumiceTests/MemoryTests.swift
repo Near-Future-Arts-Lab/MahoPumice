@@ -164,4 +164,42 @@ struct MemoryTests {
         #expect(reloaded.latest?.groups.first?.bytes == 456 * Self.mib)
         #expect(try await store.load().points.isEmpty)
     }
+
+    @Test("AI CLI だけに終了を要求し、計測後に起動し直したものや重複は対象外にする")
+    func terminateCommands() {
+        func command(_ id: Int32, _ name: String, start: UInt64?) -> MemoryProcess {
+            var process = MemoryProcess(id: id, parent: 1, command: name, bytes: 1)
+            process.start = start
+            return process
+        }
+        let target = command(20, "cursor-agent", start: 100)
+        let restarted = command(21, "claude", start: 100)
+        let unknown = command(22, "codex", start: nil)
+        let helper = command(23, "node", start: 100)
+        var sent: [Int32] = []
+        let results = CommandTerminator.terminate([target, target, restarted, unknown, helper],
+                                                  currentStart: { $0 == 21 ? 200 : 100 },
+                                                  send: { sent.append($0); return 0 })
+        #expect(sent == [20])
+        #expect(results.count == 4)
+        #expect(results.first?.contains("終了を要求しました") == true)
+        #expect(results.dropFirst().allSatisfy { !$0.contains("終了を要求しました") })
+    }
+
+    @Test("実際に起動した CLI へ SIGTERM を送って終了させる")
+    func terminateRunningProcess() async throws {
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        child.arguments = ["30"]
+        try child.run()
+        defer { if child.isRunning { child.terminate() } }
+        var process = MemoryProcess(id: child.processIdentifier, parent: 1, command: "claude", bytes: 1)
+        process.start = DevelopmentService.processStart(child.processIdentifier)
+        #expect(process.start != nil)
+        let results = CommandTerminator.terminate([process])
+        #expect(results.first?.contains("終了を要求しました") == true)
+        for _ in 0..<20 where child.isRunning { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(!child.isRunning)
+        #expect(child.terminationReason == .uncaughtSignal && child.terminationStatus == SIGTERM)
+    }
 }
