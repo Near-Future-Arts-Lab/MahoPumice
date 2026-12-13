@@ -7,3 +7,5 @@ DerivedData/
 *.xcodeproj/project.xcworkspace/xcuserdata/
 # XcodeGen で project.yml から生成するので管理しない
 MahoPumice.xcodeproj/
+# 個人用の検討メモ（コミットしない）
+_docs/
