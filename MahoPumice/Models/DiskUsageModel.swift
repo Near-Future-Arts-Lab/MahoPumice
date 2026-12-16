@@ -33,6 +33,11 @@ final class DiskUsageModel {
     private(set) var progress: DiskScanProgress?
     private(set) var isCancelling = false
     private(set) var isMoving = false
+    private(set) var trashCount = 0
+    private(set) var trashTotal: Int?
+    private(set) var isStoppingTrash = false
+    private(set) var stopTrash: (() -> Void)?
+    @ObservationIgnored private var trashID: UUID?
     var message: String?
     @ObservationIgnored private var worker: Task<DiskReport, Error>?
 
@@ -112,30 +117,101 @@ final class DiskUsageModel {
         worker.cancel()
     }
 
-    func moveToTrash(_ paths: Set<String>, scannedAt: Date) async {
-        guard let report, report.scannedAt == scannedAt, !paths.isEmpty,
-              worker == nil, !isMoving else { return }
-        let restored = isRestored
-        let items = report.candidates.filter { paths.contains($0.path) }
-        guard items.count == paths.count,
-              items.allSatisfy({ restored ? $0.kind.isMovableArtifact : $0.canMoveToTrash }) else { return }
+    func cancelTrash() {
+        guard let stopTrash else { return }
+        isStoppingTrash = true
+        stopTrash()
+    }
+
+    // 読み取りと削除は同時に走らせず、進捗の描画は最大で毎秒10回に抑える。
+    private func trashWork<T: Sendable>(
+        total: Int?, operation: @escaping @Sendable ((Int) -> Void) throws -> T
+    ) async throws -> T {
+        let id = UUID()
+        trashID = id
+        trashCount = 0
+        trashTotal = total
+        message = nil
+        let publish: @Sendable (Int) -> Void = { [weak self] count in
+            Task { @MainActor in
+                guard let self, self.trashID == id else { return }
+                self.trashCount = max(self.trashCount, count)
+            }
+        }
+        let task = Task.detached(priority: .userInitiated) {
+            var next = ContinuousClock.now
+            return try operation { count in
+                let now = ContinuousClock.now
+                if now >= next || count == total {
+                    next = now + .milliseconds(100)
+                    publish(count)
+                }
+            }
+        }
+        stopTrash = { task.cancel() }
+        defer {
+            stopTrash = nil
+            trashID = nil
+            isStoppingTrash = false
+        }
+        let value = try await task.value
+        if total == nil, task.isCancelled { throw CancellationError() }
+        return value
+    }
+
+    func prepareTrash(_ volumes: [TrashVolume], scannedAt: Date) async throws -> DiskCleanup {
+        guard !isMoving, worker == nil, report?.scannedAt == scannedAt else { throw CancellationError() }
         isMoving = true
         defer { isMoving = false }
-        let result = await Task.detached(priority: .userInitiated) {
-            // 前回の結果は保存後に変わっている可能性があるため、選んだフォルダだけを今の状態で照合する。
-            ArtifactTrash.move(restored ? items.map { $0.reverified() } : items)
-        }.value
-        if result.moved > 0 {
+        return try await trashWork(total: nil) { progress in
+            try DiskCleanup(volumes: volumes, scannedAt: scannedAt, progress: progress)
+        }
+    }
+
+    func clean(_ plan: DiskCleanup) async {
+        let paths = Set(plan.items.map(\.path))
+        guard let report, report.scannedAt == plan.scannedAt,
+              worker == nil, !isMoving, plan.action != .finder else { return }
+        let restored = isRestored
+        if plan.action == .emptyTrash {
+            guard plan.entryCount > 0, plan.folders.allSatisfy({ $0.volume != nil }) else { return }
+        } else {
+            let items = report.candidates.filter { paths.contains($0.path) }
+            guard !paths.isEmpty, items.count == paths.count,
+                  items.allSatisfy({ $0.action(restored: restored) == plan.action }) else { return }
+        }
+        isMoving = true
+        defer { isMoving = false }
+        let result: ArtifactTrash.Result
+        if plan.action == .emptyTrash {
+            do {
+                result = try await trashWork(total: plan.entryCount) { progress in
+                    plan.perform(restored: restored, progress: progress)
+                }
+            } catch {
+                message = "ゴミ箱の削除を完了できませんでした。再スキャンしてください。"
+                return
+            }
+        } else {
+            result = await Task.detached(priority: .userInitiated) {
+                plan.perform(restored: restored)
+            }.value
+        }
+        let summary = result.summary(for: plan.action)
+        updateSpace(VolumeSpace(at: FileManager.default.homeDirectoryForCurrentUser))
+        // 外部ディスクの整理分をホームの容量から差し引かない。
+        let removed = result.movedPaths.intersection(report.candidates.map(\.path))
+        if !removed.isEmpty {
             // ホーム全体の再スキャンは時間がかかるため、移動した分を差し引いて結果を使い続ける。
-            let updated = report.removing(result.movedPaths)
+            let updated = report.removing(removed)
             setReport(updated, restored: restored)
             do {
                 try await store.save(updated)
             } catch {
-                message = result.summary + "\n更新した結果を保存できませんでした。\(error.localizedDescription)"
+                message = summary + "\n更新した結果を保存できませんでした。\(error.localizedDescription)"
                 return
             }
         }
-        message = result.summary
+        message = summary
     }
 }

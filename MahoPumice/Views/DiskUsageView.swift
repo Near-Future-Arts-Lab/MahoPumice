@@ -27,13 +27,31 @@ struct DiskUsageView: View {
                 .padding()
                 Divider()
             }
-            if disk.isMoving {
-                ProgressView("ゴミ箱に移動中…").frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let root = disk.scanningRoot {
+            if disk.stopTrash != nil {
+                HStack(spacing: 12) {
+                    if let total = disk.trashTotal {
+                        ProgressView(value: Double(disk.trashCount), total: Double(max(1, total)))
+                        Text("ゴミ箱の中身を削除中　直下 \(disk.trashCount.formatted()) / \(total.formatted()) 件を処理")
+                    } else {
+                        ProgressView().controlSize(.small)
+                        Text("ゴミ箱を確認中　直下 \(disk.trashCount.formatted()) 件を確認")
+                        Spacer()
+                    }
+                    Button(disk.isStoppingTrash ? "中止中…" : "キャンセル") { disk.cancelTrash() }
+                        .disabled(disk.isStoppingTrash)
+                }
+                .monospacedDigit()
+                .padding()
+                Divider()
+            } else if disk.isMoving {
+                ProgressView("整理中…").padding(8)
+            }
+            if let root = disk.scanningRoot {
                 scanProgress(root)
             } else if let report = disk.report {
                 DiskReportView(model: model, report: report)
                     .id(report.scannedAt)
+                    .disabled(disk.isMoving)
             } else {
                 ContentUnavailableView {
                     Label("ディスク使用量を調べる", systemImage: "internaldrive")

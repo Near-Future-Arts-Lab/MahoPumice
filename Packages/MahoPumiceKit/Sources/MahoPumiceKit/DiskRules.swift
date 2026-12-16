@@ -66,3 +66,15 @@ enum DiskRules {
         }
     }
 }
+
+extension DiskCandidate {
+    /// 保存済みレポートの種類だけでは操作を許可しない。
+    public func isHomeCleanupFolder(home: String = NSHomeDirectory()) -> Bool {
+        guard !path.utf8.contains(0), !path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }),
+              DiskRules.match(path, home: home, depth: 0) == kind else { return false }
+        switch kind {
+        case .trash, .appCaches, .npm, .bun, .gradle, .simulatorCache, .toolCache, .derivedData: return true
+        default: return false
+        }
+    }
+}

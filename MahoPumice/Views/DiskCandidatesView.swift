@@ -61,7 +61,11 @@ struct DiskCandidatesView: View {
     let report: DiskReport
     @Binding var selected: Set<String>
     let reveal: (String) -> Void
-    @State private var confirming = false
+    @State private var pending: DiskCleanup?
+    @State private var preparing = false
+    @State private var pickingTrash = false
+    @State private var preselectHome = false
+    @State private var chosenVolumes: [TrashVolume] = []
     @State private var copied: CleanupKind?
     @Environment(DetailState.self) private var detail
 
@@ -121,22 +125,93 @@ struct DiskCandidatesView: View {
                 if detail.candidateQuery.isEmpty {
                     groupedList(candidateGroups(items), excluded: excluded)
                 } else {
-                    List(items) { item in
-                        candidate(item, excluded: excluded.contains(item.path))
+                    List {
+                        ForEach(items) { item in
+                            candidate(item, excluded: excluded.contains(item.path))
+                        }
+                        trashButton
                     }
                     .listStyle(.inset)
                 }
                 Divider()
                 selectionSummary(selection)
             }
-        }
-        .sheet(isPresented: $confirming) {
-            ArtifactTrashSheet(items: selection, busy: model.isScanning || model.isCleaningUp) {
-                let paths = Set(selection.map(\.path))
-                confirming = false
-                Task { await model.disk.moveToTrash(paths, scannedAt: report.scannedAt) }
+            if items.isEmpty {
+                trashButton.padding(.horizontal).padding(.bottom)
             }
         }
+        .disabled(preparing || model.disk.isMoving)
+        .sheet(isPresented: $pickingTrash, onDismiss: {
+            guard !chosenVolumes.isEmpty else { return }
+            let volumes = chosenVolumes
+            chosenVolumes = []
+            prepare(.emptyTrash, items: [], volumes: volumes)
+        }) {
+            TrashVolumePicker(preselectHome: preselectHome) { volumes in
+                chosenVolumes = volumes
+                pickingTrash = false
+            }
+        }
+        .sheet(item: $pending) { plan in
+            ArtifactTrashSheet(plan: plan, busy: busy) {
+                pending = nil
+                Task {
+                    await model.disk.clean(plan)
+                    selected.formIntersection(model.disk.report?.candidates.map(\.path) ?? [])
+                }
+            }
+        }
+    }
+
+    private var busy: Bool {
+        model.isScanning || model.isCleaningUp || model.disk.isMoving || model.disk.scanningRoot != nil
+    }
+
+    private func prepare(_ action: DiskAction, items: [DiskCandidate], volumes: [TrashVolume] = []) {
+        if action == .emptyTrash && volumes.isEmpty {
+            preselectHome = true
+            pickingTrash = true
+            return
+        }
+        if action == .finder {
+            NSWorkspace.shared.activateFileViewerSelecting(items.map { URL(fileURLWithPath: $0.path) })
+            return
+        }
+        preparing = true
+        let date = report.scannedAt
+        Task {
+            defer { preparing = false }
+            do {
+                let plan: DiskCleanup
+                if action == .emptyTrash {
+                    plan = try await model.disk.prepareTrash(volumes, scannedAt: date)
+                } else {
+                    plan = try await Task.detached(priority: .userInitiated) {
+                        try DiskCleanup(action: action, items: items, scannedAt: date)
+                    }.value
+                }
+                if action == .emptyTrash, plan.entryCount == 0 {
+                    model.disk.message = "ゴミ箱はすでに空です。再スキャンすると表示が更新されます。"
+                } else {
+                    pending = plan
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                model.disk.message = "対象を確認できません。場所とアクセス権を確認してください。\(error.localizedDescription)"
+            }
+        }
+    }
+
+    private var trashButton: some View {
+        Button("ディスク別のゴミ箱…", systemImage: "trash") {
+            preselectHome = false
+            pickingTrash = true
+        }
+        .buttonStyle(.bordered)
+        .disabled(busy)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
     }
 
     private func groupedList(_ groups: [Group], excluded: Set<String>) -> some View {
@@ -167,6 +242,7 @@ struct DiskCandidatesView: View {
                     }
                 }
             }
+            trashButton
         }
         .listStyle(.inset)
     }
@@ -198,7 +274,7 @@ struct DiskCandidatesView: View {
                     HStack(spacing: 6) {
                         Text(item.bytes.diskSize)
                         if !detail.candidateQuery.isEmpty { Text(item.kind.title).lineLimit(1) }
-                        if isMovable(item) {
+                        if item.action(restored: model.disk.isRestored) == .move {
                             Text("移動可")
                                 .help(model.disk.isRestored ? "移動の直前にフォルダを確認し、変わっていたものは移動しません。" : "")
                         }
@@ -218,14 +294,9 @@ struct DiskCandidatesView: View {
         }
     }
 
-    /// 前回の結果は照合情報を持たないため、種類で判断して移動時に照合し直す。
-    private func isMovable(_ item: DiskCandidate) -> Bool {
-        model.disk.isRestored ? item.kind.isMovableArtifact : item.canMoveToTrash
-    }
-
     private func selectionSummary(_ selection: [DiskCandidate]) -> some View {
         let bytes = selection.reduce(0) { $0 + $1.bytes }
-        let movable = !selection.isEmpty && selection.allSatisfy(isMovable)
+        let groups = Dictionary(grouping: selection) { $0.action(restored: model.disk.isRestored) }
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("選択中 \(selection.count) 件").font(.headline)
@@ -239,18 +310,21 @@ struct DiskCandidatesView: View {
             Text("共有ファイルなどにより実際に空く容量は異なります。ゴミ箱への移動だけでは容量は空きません。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            if model.disk.isRestored {
-                Text("前回の結果です。ゴミ箱に移動する直前に、選んだフォルダを今の状態で確認します。")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            if !selection.isEmpty {
-                if movable {
-                    Button("選択した \(selection.count) 件をゴミ箱に移動…", role: .destructive) { confirming = true }
-                        .disabled(model.isScanning || model.isCleaningUp)
-                } else {
-                    Text("「移動可」の成果物だけを選ぶとゴミ箱に移動できます。ほかの項目は Finder で確認してください。")
-                        .font(.caption).foregroundStyle(.secondary)
+            if preparing && !model.disk.isMoving {
+                ProgressView("対象を確認中…").controlSize(.small)
+            } else if !selection.isEmpty {
+                HStack {
+                    ForEach(DiskAction.allCases, id: \.self) { action in
+                        if let items = groups[action] {
+                            let count = groups.count > 1 ? "（\(items.count)件）" : ""
+                            Button(action.title + count + (action == .finder ? "" : "…")) {
+                                prepare(action, items: items)
+                            }
+                            .disabled(busy && action != .finder)
+                        }
+                    }
                 }
+                .controlSize(.small)
             }
         }
         .padding()
