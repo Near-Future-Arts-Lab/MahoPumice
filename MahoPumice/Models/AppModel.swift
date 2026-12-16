@@ -11,6 +11,7 @@ final class AppModel {
     let disk: DiskUsageModel
     let memory: MemoryMonitor
     let health = HealthMonitor()
+    let development = DevelopmentModel()
     let session: WorkSession
     private(set) var data: AppData
     private(set) var isScanning = false
@@ -22,6 +23,7 @@ final class AppModel {
     /// 直近の操作で起きたエラー（画面に出す）
     private(set) var errors: [String] = []
     private(set) var spotlightState: SpotlightState = .notRegistered
+    private(set) var loginItemError: String?
     private(set) var isLoginItemEnabled = false
     private(set) var processLoad: ProcessLoadState = .measuring
     /// システム設定などで入れた除外。補助プログラムが使えないときは空
@@ -43,7 +45,7 @@ final class AppModel {
         backup: any BackupExclusionManaging = BackupExclusion()
     ) {
         self.store = store
-        session = WorkSession(file: store.workPresets)
+        session = WorkSession(file: store.workPresets, development: development)
         disk = DiskUsageModel(store: store.diskReports)
         memory = MemoryMonitor(store: store.memoryHistory)
         self.spotlight = spotlight
@@ -244,10 +246,23 @@ final class AppModel {
         }
     }
 
+    func pause() {
+        guard !isScanning, !isCleaningUp, !data.isPaused else { return }
+        data.isPaused = true
+        guard persist() else {
+            data.isPaused = false
+            return
+        }
+        reschedule()
+    }
+
     func resume() async {
-        guard !isCleaningUp else { return }
+        guard !isCleaningUp, !isScanning, data.isPaused else { return }
         data.isPaused = false
-        persist()
+        guard persist() else {
+            data.isPaused = true
+            return
+        }
         reschedule()
         await scanNow()
     }
@@ -328,14 +343,22 @@ final class AppModel {
             } else {
                 try SMAppService.mainApp.unregister()
             }
-            errors = []
+            loginItemError = nil
         } catch {
-            errors = ["ログイン時の起動を切り替えられませんでした: \(error.localizedDescription)"]
+            loginItemError = "ログイン時の起動を切り替えられませんでした: \(error.localizedDescription)"
         }
         isLoginItemEnabled = SMAppService.mainApp.status == .enabled
     }
 
     // MARK: - Spotlight
+
+    var spotlightNeedsAttention: Bool {
+        switch spotlightState {
+        case .active: false
+        case .notRegistered: data.hasManagedSpotlightExclusions == true
+        case .requiresApproval, .needsFullDiskAccess, .failed: true
+        }
+    }
 
     func registerHelper() async {
         guard !isCleaningUp else { return }

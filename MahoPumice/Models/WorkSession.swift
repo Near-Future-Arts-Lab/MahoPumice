@@ -97,7 +97,7 @@ final class WorkSession {
         let messages: [String]
     }
 
-    let development = DevelopmentModel()
+    let development: DevelopmentModel
     private let file: URL
     private let runningApps: @MainActor () -> [WorkApp]
     private(set) var presets: [WorkPreset] = []
@@ -107,8 +107,10 @@ final class WorkSession {
     private(set) var message: String?
     private(set) var canSave = false
 
-    init(file: URL, runningApps: @escaping @MainActor () -> [WorkApp] = WorkApp.running) {
+    init(file: URL, development: DevelopmentModel = DevelopmentModel(),
+         runningApps: @escaping @MainActor () -> [WorkApp] = WorkApp.running) {
         self.file = file
+        self.development = development
         self.runningApps = runningApps
     }
 

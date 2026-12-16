@@ -18,6 +18,19 @@ struct AppModelTests {
         return AppModel(store: store, spotlight: spotlight, backup: backup)
     }
 
+    @Test("自動更新を停止しても既存の除外と設定を再起動後まで維持する")
+    func pausePreservesExclusions() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = try makeModel([ExclusionRecord(path: "/manual", kind: .manual, excludedAt: Date())])
+        backup.excluded.withLock { $0 = ["/manual"] }
+        model.pause()
+        let saved = store.load()
+        #expect(saved.isPaused)
+        #expect(saved.records.map(\.path) == ["/manual"])
+        #expect(backup.excluded.withLock { $0 } == ["/manual"])
+        #expect(spotlight.unregisterCount == 0)
+    }
+
     @Test("もとからある除外は初回の手動追加でも再追加でも後始末の対象にしない")
     func preserveExisting() async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -81,6 +94,7 @@ struct AppModelTests {
             spotlight.syncError = state
             await model.removeAllExclusions()
             #expect(!model.errors.isEmpty)
+            #expect(model.spotlightNeedsAttention)
             #expect(store.load().records.map(\.path) == ["/managed"])
             #expect(backup.excluded.withLock { $0 } == ["/managed"])
             #expect(spotlight.unregisterCount == 0)

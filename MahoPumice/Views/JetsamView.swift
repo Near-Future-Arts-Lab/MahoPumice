@@ -2,18 +2,12 @@ import SwiftUI
 
 struct JetsamView: View {
     @State private var result = JetsamLogReader.Result()
-    @State private var selected: URL?
+    @Environment(DetailState.self) private var detail
     @State private var loading = true
     @State private var refreshID = UUID()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("macOS 診断ログ").font(.title2.bold())
-                Spacer()
-                Button("更新", systemImage: "arrow.clockwise") { refreshID = UUID() }
-                    .disabled(loading)
-            }
             Text("この Mac に残っている JetsamEvent から、MahoPumice の起動前も含めて終了理由とメモリ使用量を確認できます。")
                 .foregroundStyle(.secondary)
             if result.unreadable > 0 || result.invalid > 0 {
@@ -24,9 +18,9 @@ struct JetsamView: View {
             if loading {
                 ProgressView("診断ログを解析中…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let current = result.reports.first(where: { $0.id == selected }) ?? result.reports.first {
+            } else if let current = result.reports.first(where: { $0.id == detail.selectedLog }) ?? result.reports.first {
                 HSplitView {
-                    List(selection: Binding(get: { current.id as URL? }, set: { selected = $0 })) {
+                    List(selection: Binding(get: { current.id as URL? }, set: { detail.selectedLog = $0 })) {
                         ForEach(result.reports) { report in
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(report.date?.formatted(date: .abbreviated, time: .standard) ?? "日時不明")
@@ -52,6 +46,12 @@ struct JetsamView: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(20)
+        .toolbar {
+            ToolbarItemGroup {
+                Button("更新", systemImage: "arrow.clockwise") { refreshID = UUID() }
+                    .disabled(loading)
+            }
+        }
         .task(id: refreshID) {
             loading = true
             let latest = await JetsamLogReader().read()

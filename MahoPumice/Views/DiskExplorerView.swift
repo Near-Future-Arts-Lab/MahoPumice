@@ -20,14 +20,14 @@ struct DiskExplorerView: View {
     let model: AppModel
     let report: DiskReport
     @Binding var trail: [DiskFolder]
-    @State private var byCandidate = false
-    @State private var showList = false
+    @Environment(DetailState.self) private var detail
     @State private var pendingExclusion: String?
-    @Environment(\.openWindow) private var openWindow
+    @Environment(AppNavigation.self) private var navigation
 
     private var folder: DiskFolder { trail.last ?? report.root }
 
     var body: some View {
+        @Bindable var detail = detail
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Button("上の階層", systemImage: "chevron.left") { trail.removeLast() }
@@ -46,14 +46,14 @@ struct DiskExplorerView: View {
                 Text(folder.bytes.diskSize).monospacedDigit().fixedSize()
                 Spacer()
                 Button("Finder") { revealInFinder(folder.path) }
-                Menu("Time Machine・Spotlight の除外管理", systemImage: "folder.badge.minus") {
+                Menu("バックアップと検索の除外", systemImage: "folder.badge.minus") {
                     exclusionAction(folder.path)
-                    Button("Time Machine・Spotlight の除外管理を開く") { openWindow(id: WindowID.exclusions) }
+                    Button("バックアップと検索の除外を開く", action: showRecords)
                 }
                 .labelStyle(.iconOnly)
                 .fixedSize()
-                .help("Time Machine・Spotlight の除外管理")
-                Picker("表示", selection: $showList) {
+                .help("バックアップと検索の除外")
+                Picker("表示", selection: $detail.diskList) {
                     Image(systemName: "rectangle.split.2x2").accessibilityLabel("ツリーマップ").tag(false)
                     Image(systemName: "list.bullet").accessibilityLabel("一覧").tag(true)
                 }
@@ -71,7 +71,7 @@ struct DiskExplorerView: View {
                         Button("このフォルダを詳しくスキャン") { model.scanDisk(URL(fileURLWithPath: folder.path)) }
                     }
                 }
-            } else if showList {
+            } else if detail.diskList {
                 List {
                     ForEach(folder.children) { child in
                         HStack {
@@ -89,7 +89,7 @@ struct DiskExplorerView: View {
             } else {
                 treemap
                 HStack {
-                    Picker("色分け", selection: $byCandidate) {
+                    Picker("色分け", selection: $detail.byCandidate) {
                         Text("カテゴリ").tag(false)
                         Text("整理候補").tag(true)
                     }
@@ -113,17 +113,24 @@ struct DiskExplorerView: View {
             Button("除外に追加") {
                 Task {
                     guard !model.isScanning, !model.isCleaningUp else {
-                        model.disk.message = "除外管理の処理が終わってからもう一度お試しください。"
+                        model.disk.message = "除外処理が終わってからもう一度お試しください。"
                         return
                     }
                     await model.addManual([URL(fileURLWithPath: path)])
-                    openWindow(id: WindowID.exclusions)
+                    if navigation.page == .disk { showRecords() }
                 }
             }
             Button("キャンセル", role: .cancel) {}
         } message: { path in
             Text("\(path)\nこのフォルダ全体を Time Machine のバックアップから除外します。Spotlight の除外が有効な場合は、名前が「.」で始まらないフォルダを検索からも除外します。")
         }
+    }
+
+    private func showRecords() {
+        navigation.exclusionTab = .records
+        navigation.systemExclusions = false
+        navigation.exclusionFilter = ""
+        navigation.show(.exclusions)
     }
 
     @ViewBuilder
@@ -171,7 +178,7 @@ struct DiskExplorerView: View {
         }
         let amount = min(bytes, candidates.reduce(0) { $0 + $1.bytes })
         let mark: Color = candidates.contains { $0.kind.needsReview } ? .orange : .green
-        let color = byCandidate ? (amount > 0 ? mark : .gray) : category.color
+        let color = detail.byCandidate ? (amount > 0 ? mark : .gray) : category.color
         let hint = amount > 0 ? " ・ 整理候補 \(amount.diskSize)" : ""
         return Button {
             if let child { trail.append(child) } else { revealInFinder(path) }
@@ -211,7 +218,7 @@ struct DiskExplorerView: View {
 
     private var legend: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), alignment: .leading)], alignment: .leading) {
-            if byCandidate {
+            if detail.byCandidate {
                 key("再生成できる候補", .green)
                 key("要確認", .orange)
                 key("その他", .gray)

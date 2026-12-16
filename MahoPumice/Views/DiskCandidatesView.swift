@@ -63,7 +63,7 @@ struct DiskCandidatesView: View {
     let reveal: (String) -> Void
     @State private var confirming = false
     @State private var copied: CleanupKind?
-    @State private var query = ""
+    @Environment(DetailState.self) private var detail
 
     private struct Group: Identifiable {
         let id: CleanupKind
@@ -72,11 +72,11 @@ struct DiskCandidatesView: View {
     }
 
     private var matches: [DiskCandidate] {
-        guard !query.isEmpty else { return report.candidates }
+        guard !detail.candidateQuery.isEmpty else { return report.candidates }
         return report.candidates.filter {
-            $0.path.abbreviatedPath.localizedCaseInsensitiveContains(query)
-                || $0.path.localizedCaseInsensitiveContains(query)
-                || $0.kind.title.localizedCaseInsensitiveContains(query)
+            $0.path.abbreviatedPath.localizedCaseInsensitiveContains(detail.candidateQuery)
+                || $0.path.localizedCaseInsensitiveContains(detail.candidateQuery)
+                || $0.kind.title.localizedCaseInsensitiveContains(detail.candidateQuery)
         }
     }
 
@@ -92,6 +92,7 @@ struct DiskCandidatesView: View {
     }
 
     var body: some View {
+        @Bindable var detail = detail
         let items = matches
         let selection = items.filter { selected.contains($0.path) }
         let excluded = Set(model.data.records.map(\.path))
@@ -99,14 +100,14 @@ struct DiskCandidatesView: View {
             HStack {
                 Text("整理候補 \(items.count) 件").font(.headline).fixedSize()
                 Spacer()
-                TextField("候補名・パスで検索", text: $query)
+                TextField("候補名・パスで検索", text: $detail.candidateQuery)
                     .textFieldStyle(.roundedBorder)
-                    .onChange(of: query) {
+                    .onChange(of: detail.candidateQuery) {
                         // 絞り込みで見えなくなった候補を移動しない。
                         selected.formIntersection(items.map(\.path))
                     }
-                if !query.isEmpty {
-                    Button("検索をクリア", systemImage: "xmark.circle.fill") { query = "" }
+                if !detail.candidateQuery.isEmpty {
+                    Button("検索をクリア", systemImage: "xmark.circle.fill") { detail.candidateQuery = "" }
                         .labelStyle(.iconOnly).buttonStyle(.borderless)
                 }
             }
@@ -115,9 +116,9 @@ struct DiskCandidatesView: View {
                 ContentUnavailableView("候補はありません", systemImage: "checkmark.circle",
                                        description: Text("種類ごとの合計が 50 MB 以上の候補を表示します。"))
             } else if items.isEmpty {
-                ContentUnavailableView.search(text: query)
+                ContentUnavailableView.search(text: detail.candidateQuery)
             } else {
-                if query.isEmpty {
+                if detail.candidateQuery.isEmpty {
                     groupedList(candidateGroups(items), excluded: excluded)
                 } else {
                     List(items) { item in
@@ -196,7 +197,7 @@ struct DiskCandidatesView: View {
                     Text(item.path.abbreviatedPath).lineLimit(1).truncationMode(.middle)
                     HStack(spacing: 6) {
                         Text(item.bytes.diskSize)
-                        if !query.isEmpty { Text(item.kind.title).lineLimit(1) }
+                        if !detail.candidateQuery.isEmpty { Text(item.kind.title).lineLimit(1) }
                         if isMovable(item) {
                             Text("移動可")
                                 .help(model.disk.isRestored ? "移動の直前にフォルダを確認し、変わっていたものは移動しません。" : "")
@@ -211,7 +212,7 @@ struct DiskCandidatesView: View {
                 }
             }
             .buttonStyle(.plain)
-            .help("\(item.path)\nツリーマップで近くの階層を表示")
+            .help("\(item.path)\n使用量で近くの階層を表示")
             Spacer()
             Button("Finder") { revealInFinder(item.path) }
         }

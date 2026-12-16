@@ -18,7 +18,7 @@ struct MemoryHistoryView: View {
     let history: MemoryHistory
     let latest: MemorySnapshot?
     @Binding var metric: MemoryMetric
-    @State private var days = 1
+    @Environment(DetailState.self) private var detail
 
     // 手動で再計測した結果は、保存を間引く時間帯でもグラフの末尾へ反映する。
     private var points: [MemoryPoint] {
@@ -57,9 +57,10 @@ struct MemoryHistoryView: View {
     }
 
     var body: some View {
+        @Bindable var detail = detail
         let points = self.points
         let end = points.last?.date ?? Date()
-        let start = end.addingTimeInterval(-Double(days) * 86_400)
+        let start = end.addingTimeInterval(-Double(detail.historyDays) * 86_400)
         let values = samples(points, since: start)
         VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -73,7 +74,7 @@ struct MemoryHistoryView: View {
                     }
                 }.frame(maxWidth: 320)
                 Spacer()
-                Picker("期間", selection: $days) {
+                Picker("期間", selection: $detail.historyDays) {
                     Text("24時間").tag(1)
                     Text("7日間").tag(7)
                 }.labelsHidden().pickerStyle(.segmented).fixedSize()

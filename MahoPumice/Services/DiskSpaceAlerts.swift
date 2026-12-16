@@ -89,7 +89,7 @@ final class DiskSpaceAlerts {
         do {
             let size = ByteCountFormatter.string(fromByteCount: free, countStyle: .file)
             try await notifier.notify(id: "low-disk-space", title: "ディスクの空き容量が少ない状態が5分以上続いています",
-                                      body: "ホームのあるディスクの空きは \(size) です。メニューの「ディスク使用量」で内訳を確認できます。")
+                                      body: "ホームのあるディスクの空きは \(size) です。メニューの「ディスク」で内訳を確認できます。")
             error = nil
         } catch {
             defaults.set(false, forKey: warnedKey)

@@ -1,55 +1,5 @@
 import SwiftUI
 
-struct DiagnosticsView: View {
-    let model: AppModel
-    @State private var page: Page? = .overview
-
-    private enum Page: String, CaseIterable {
-        case overview = "負荷の概要"
-        case development = "開発環境"
-        case residents = "常駐アプリ"
-        case jetsam = "macOS 診断ログ"
-        case finish = "作業終了"
-
-        var icon: String {
-            switch self {
-            case .overview: "gauge.with.dots.needle.50percent"
-            case .development: "terminal"
-            case .residents: "rectangle.stack"
-            case .jetsam: "doc.text.magnifyingglass"
-            case .finish: "checklist"
-            }
-        }
-    }
-
-    var body: some View {
-        NavigationSplitView {
-            List(Page.allCases, id: \.self, selection: $page) { item in
-                Label(item.rawValue, systemImage: item.icon)
-            }
-            .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 250)
-            .disabled(model.session.running)
-        } detail: {
-            Group {
-                switch page ?? .overview {
-                case .overview:
-                    HealthOverview(model: model) { page = .residents }
-                case .development:
-                    DevelopmentView(model: model.session.development)
-                case .residents:
-                    ResidentView(processLoad: model.processLoad)
-                case .jetsam:
-                    JetsamView()
-                case .finish:
-                    WorkSessionView(session: model.session)
-                }
-            }
-            .frame(minWidth: 730, maxWidth: .infinity, minHeight: 520, maxHeight: .infinity)
-        }
-    }
-}
-
 extension HealthSnapshot {
     var cpuText: String {
         cpuPercent.map { "\(Int($0.rounded()))%" } ?? "不明"
@@ -75,97 +25,224 @@ extension HealthSnapshot {
     }
 }
 
-private struct HealthOverview: View {
+struct HealthOverview: View {
     let model: AppModel
-    let showResidents: () -> Void
-    @Environment(\.openWindow) private var openWindow
+    @Environment(AppNavigation.self) private var navigation
     private var monitor: HealthMonitor { model.health }
+    private var threshold: Int { model.disk.alerts.threshold }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text("負荷の概要").font(.title2.bold())
-                Spacer()
-                if let sample = monitor.latest {
-                    Text(sample.date.formatted(date: .omitted, time: .standard) + " 計測")
-                        .foregroundStyle(.secondary).monospacedDigit()
-                }
-                Button(monitor.refreshing ? "計測中…" : "今すぐ計測", systemImage: "arrow.clockwise") {
-                    Task { await monitor.refresh() }
-                }
-                .disabled(monitor.refreshing)
-                .keyboardShortcut("r")
-            }
+        Group {
             if let sample = monitor.latest {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 15) {
-                        metrics(sample)
-                        HStack {
-                            Button("常駐アプリを確認", action: showResidents)
-                            Button("メモリ診断を開く") { openWindow(id: WindowID.memory) }
-                            Button("ディスク使用量を開く") { openWindow(id: WindowID.disk) }
-                        }
-                        Divider()
-                        HStack {
-                            Text("通知").font(.headline)
-                            Text(monitor.enabled ? "高負荷を通知" : "高負荷の通知はオフ")
-                            Text(model.disk.alerts.threshold > 0 ? "空き容量 \(model.disk.alerts.threshold) GB 未満" : "空き容量の通知はオフ")
-                            Spacer()
-                            Button("通知設定…") { openWindow(id: WindowID.settings) }
-                        }
-                        Text("判定の目安は CPU 90%以上、メモリ圧迫が注意以上、読み書き合計 100 MB/s 以上、熱状態が「高い」以上です。約1分ごとの計測で5分以上続いたときに通知します。常駐プロセスは1コアの20%以上が10分以上続いたときが対象です。")
-                            .font(.callout).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 20) {
+                        notices(sample)
+                        resources(sample)
+                        systemDetails(sample)
                         if let error = monitor.error ?? model.disk.alerts.error {
-                            Text(error).foregroundStyle(.red)
+                            Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
                         }
                     }
-                    .padding(.trailing, 4)
+                    .padding(24)
                 }
             } else {
                 ProgressView("計測中…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .padding(20)
+        .toolbar {
+            ToolbarItemGroup {
+                if let date = monitor.latest?.date {
+                    Text("最終計測 " + date.formatted(date: .omitted, time: .standard))
+                        .font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                }
+                Button(monitor.refreshing ? "計測中…" : "今すぐ計測", systemImage: "arrow.clockwise") {
+                    Task { await monitor.refresh() }
+                }
+                .labelStyle(.titleAndIcon)
+                .disabled(monitor.refreshing)
+                .keyboardShortcut("r")
+            }
+        }
         .task { if monitor.latest == nil { await monitor.refresh() } }
     }
 
-    private func metrics(_ sample: HealthSnapshot) -> some View {
-        let threshold = model.disk.alerts.threshold
-        let low = sample.space.map { $0.free < Int64(threshold) * 1_000_000_000 } ?? false
-        let seconds = Int(sample.interval.rounded())
-        return GroupBox {
-            VStack(spacing: 10) {
-                metric("CPU", "cpu", sample.cpuText, "全コアの平均・直近約\(seconds)秒", issue: .cpu, sample: sample)
-                Divider()
-                metric("メモリ", "memorychip", "\(sample.pressure.label)　\(sample.usedMemory?.memorySize ?? "不明")",
-                       "圧迫状態と使用量の概算", issue: .memory, sample: sample)
-                Divider()
-                metric("ディスク I/O", "arrow.up.arrow.down", sample.ioText,
-                       "取得できた全ドライブ・直近約\(seconds)秒", issue: .io, sample: sample)
-                Divider()
-                metric("空き容量", "internaldrive", sample.space.map { "\($0.free.diskSize) / \($0.total.diskSize)" } ?? "不明",
-                       "ホームがあるディスク", issue: nil, sample: sample, low: low)
-                Divider()
-                metric("熱状態", "thermometer.medium", sample.thermalText, "macOS による判定", issue: .thermal, sample: sample)
+    private func lowSpace(_ sample: HealthSnapshot) -> Bool {
+        threshold > 0 && (sample.space.map { $0.free < Int64(threshold) * 1_000_000_000 } ?? false)
+    }
+
+    @ViewBuilder
+    private func notices(_ sample: HealthSnapshot) -> some View {
+        let issues = HealthIssue.allCases.filter { $0.detected(in: sample) }
+        if lowSpace(sample) || !issues.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                if lowSpace(sample) {
+                    Button {
+                        navigation.show(.disk)
+                    } label: {
+                        HStack {
+                            Label("空き容量が \(threshold) GB を下回っています。", systemImage: "exclamationmark.triangle")
+                            Spacer()
+                            Text("ディスクを確認")
+                            Image(systemName: "chevron.right")
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                ForEach(issues, id: \.self) { issue in
+                    let status = monitor.sustained.contains(issue) ? "継続中" : "注意"
+                    Label("\(status)　\(issue.rawValue)", systemImage: "exclamationmark.triangle")
+                }
             }
-            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
         }
     }
 
-    private func metric(_ title: String, _ icon: String, _ value: String, _ detail: String,
-                        issue: HealthIssue?, sample: HealthSnapshot, low: Bool = false) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon).font(.title2).foregroundStyle(.tint).frame(width: 30)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.headline)
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+    private func resources(_ sample: HealthSnapshot) -> some View {
+        let total = Int64(ProcessInfo.processInfo.physicalMemory)
+        let usedDisk = sample.space.map { max(0, $0.total - $0.free) }
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("リソース").font(.headline)
+            GroupBox {
+                HStack(spacing: 0) {
+                    ResourceGauge(title: "CPU 使用率", symbol: "cpu", value: sample.cpuText,
+                                  fraction: sample.cpuPercent.map { $0 / 100 },
+                                  warning: HealthIssue.cpu.detected(in: sample))
+                    Divider()
+                    Button { navigation.show(.memory) } label: {
+                        ResourceGauge(title: "メモリ使用量", symbol: "memorychip",
+                                      value: sample.usedMemory?.memorySize ?? "不明", total: total.memorySize,
+                                      fraction: sample.usedMemory.map { Double($0) / Double(total) },
+                                      warning: sample.pressure.isHigh)
+                    }
+                    Divider()
+                    Button { navigation.show(.disk) } label: {
+                        ResourceGauge(title: "ディスク使用量", symbol: "internaldrive",
+                                      value: usedDisk?.diskSize ?? "不明", total: sample.space?.total.diskSize ?? "不明",
+                                      fraction: sample.space.map { Double(max(0, $0.total - $0.free)) / Double($0.total) },
+                                      warning: lowSpace(sample))
+                    }
+                }
+                .buttonStyle(.plain)
+                .padding(.vertical, 10)
+                .help("CPU は全コアの直近約\(Int(sample.interval.rounded()))秒の平均、メモリは概算、ディスクはホームがあるボリュームです。")
             }
+        }
+    }
+
+    private var exclusionStatus: String {
+        if model.isCleaningUp { return "解除中" }
+        if model.isScanning { return "更新中" }
+        if !model.errors.isEmpty || !model.unreadableRoots.isEmpty || model.spotlightNeedsAttention {
+            return model.data.isPaused ? "停止中・要確認" : "要確認"
+        }
+        if model.data.isPaused { return "停止中" }
+        guard let date = model.data.lastScanAt else { return "未更新" }
+        return date.formatted(date: .numeric, time: .shortened) + " 更新済み"
+    }
+
+    private var residentStatus: String {
+        switch model.processLoad {
+        case .measuring: "計測中…"
+        case .failed(let message): "計測失敗　" + message
+        case .measured(_, let sustained): sustained.isEmpty ? "継続した高負荷なし" : "高負荷が継続中　\(sustained.count) 件"
+        }
+    }
+
+    private func systemDetails(_ sample: HealthSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("システムと自動処理").font(.headline)
+            GroupBox {
+                VStack(spacing: 0) {
+                    detail("メモリ圧迫", sample.pressure.label) { navigation.show(.memory) }
+                    Divider()
+                    detail("熱状態", sample.thermalText)
+                    Divider()
+                    detail("ディスク I/O", sample.ioText)
+                    Divider()
+                    detail("ホームの空き容量", sample.space?.free.diskSize ?? "不明") { navigation.show(.disk) }
+                    Divider()
+                    detail("常駐アプリ", residentStatus) { navigation.show(.residents) }
+                    Divider()
+                    detail("バックアップと検索の自動除外", exclusionStatus) { navigation.show(.exclusions) }
+                    Divider()
+                    let load = monitor.enabled ? "高負荷を通知" : "高負荷はオフ"
+                    let space = threshold > 0 ? "空き容量 \(threshold) GB 未満" : "空き容量はオフ"
+                    detail("通知", "\(load)　\(space)") { navigation.showSettings(.notifications) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func detail(_ title: String, _ value: String, action: (() -> Void)? = nil) -> some View {
+        let row = HStack {
+            Text(title)
             Spacer()
-            if low || issue?.detected(in: sample) == true {
-                Label(issue.map(monitor.sustained.contains) == true ? "継続中" : "注意", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange).font(.callout)
+            Text(value).monospacedDigit().foregroundStyle(.secondary)
+            if action != nil {
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
             }
-            Text(value).font(.system(.body, design: .rounded).weight(.semibold)).monospacedDigit()
+        }
+        .padding(11)
+        .contentShape(Rectangle())
+
+        if let action {
+            Button(action: action) { row }.buttonStyle(.plain)
+        } else {
+            row
+        }
+    }
+}
+
+private struct ResourceGauge: View {
+    let title: String
+    let symbol: String
+    let value: String
+    var total: String?
+    let fraction: Double?
+    let warning: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ZStack {
+                Circle().stroke(.secondary.opacity(0.15), lineWidth: 5)
+                if let fraction, fraction.isFinite {
+                    Circle().trim(from: 0, to: min(1, max(0, fraction)))
+                        .stroke(lineWidth: 5)
+                        .rotationEffect(.degrees(-90))
+                }
+                Image(systemName: symbol).font(.title2)
+            }
+            .frame(width: 50, height: 50)
+            .foregroundStyle(warning ? Color.orange : Color.blue)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text(title)
+                    if total != nil { Image(systemName: "chevron.right").font(.caption) }
+                }
+                .foregroundStyle(.secondary)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) { amounts }
+                    VStack(alignment: .leading, spacing: 1) { amounts }
+                }
+                .monospacedDigit()
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var amounts: some View {
+        Text(value).font(.title2).fixedSize()
+        if let total {
+            Text("/ " + total).foregroundStyle(.secondary).font(.callout).fixedSize()
         }
     }
 }

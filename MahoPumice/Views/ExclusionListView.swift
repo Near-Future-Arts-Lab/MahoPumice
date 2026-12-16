@@ -6,7 +6,7 @@ struct UpdateExclusionsButton: View {
     let model: AppModel
 
     var body: some View {
-        Button(model.isScanning ? "除外対象を更新中…" : "除外対象を今すぐ更新") {
+        Button(model.isScanning ? "除外対象を更新中…" : "除外を更新") {
             Task { await model.scanNow() }
         }
         .disabled(model.isScanning || model.isCleaningUp)
@@ -24,6 +24,10 @@ struct ExclusionListView: View {
         let ignored = model.data.ignored.filter { matches($0.path) }
         VStack(alignment: .leading, spacing: 12) {
             header(records)
+            if let date = model.data.lastScanAt {
+                Text("前回の更新 \(date.formatted(date: .numeric, time: .shortened))　Time Machine 追加・再適用 \(model.data.lastScanNewCount) 件")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if let report = model.disk.report {
                 let summary = ExclusionSizeSummary(paths: records.map(\.path), sizes: model.disk.folderSizes)
                 Text("計測済み \(summary.measured) / \(records.count) 件　合計 \(summary.bytes.diskSize)（重複を除く）　\(report.scannedAt.formatted(date: .numeric, time: .shortened)) 時点")
@@ -53,7 +57,6 @@ struct ExclusionListView: View {
             Spacer()
             Button("フォルダを手動で追加…", action: chooseFolders)
                 .disabled(model.isScanning)
-            UpdateExclusionsButton(model: model)
         }
     }
 

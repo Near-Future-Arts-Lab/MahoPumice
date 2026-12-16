@@ -46,7 +46,7 @@ struct DiskUsageView: View {
                 }
             }
         }
-        .frame(minWidth: 940, minHeight: 550)
+        .frame(minWidth: 680, minHeight: 540)
         .toolbar {
             if let report = disk.report, disk.scanningRoot == nil, !disk.isMoving {
                 ToolbarItemGroup {
@@ -97,12 +97,30 @@ struct DiskUsageView: View {
 private struct DiskReportView: View {
     let model: AppModel
     let report: DiskReport
+    @Environment(DetailState.self) private var detail
     @State private var trail: [DiskFolder] = []
     @State private var selected: Set<String> = []
 
     var body: some View {
+        @Bindable var detail = detail
         VStack(spacing: 0) {
-            HStack(spacing: 24) {
+            HStack {
+                Picker("表示", selection: $detail.showingCandidates) {
+                    Text("使用量").tag(false)
+                    Text("整理候補").tag(true)
+                }
+                .labelsHidden().pickerStyle(.segmented).fixedSize()
+                Spacer()
+                Text(report.root.path.abbreviatedPath)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(report.root.path)
+                Text("\(model.disk.isRestored ? "前回 " : "")\(report.scannedAt.formatted(date: .numeric, time: .shortened)) ・ \(Int(report.elapsed)) 秒")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize()
+            }
+            .padding(.horizontal, 20).padding(.top, 16)
+            HStack(spacing: 12) {
                 metric("スキャン済み", bytes: report.root.bytes)
                 if let space = report.space {
                     metric("計測時の空き / \(space.total.diskSize)", bytes: space.free)
@@ -111,24 +129,13 @@ private struct DiskReportView: View {
                 }
                 metric("再生成できる候補", bytes: total(review: false), color: .green)
                 metric("要確認", bytes: total(review: true), color: .orange)
-                Spacer()
-                VStack(alignment: .trailing, spacing: 4) {
-                    Text(report.root.path.abbreviatedPath)
-                        .truncationMode(.middle)
-                        .help(report.root.path)
-                    Text("\(model.disk.isRestored ? "前回 " : "")\(report.scannedAt.formatted(date: .numeric, time: .shortened)) ・ \(Int(report.elapsed)) 秒")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .lineLimit(1)
             }
-            .padding()
+            .padding(.horizontal, 20).padding(.vertical, 16)
             Divider()
-            HSplitView {
-                DiskExplorerView(model: model, report: report, trail: $trail)
-                    .frame(minWidth: 520)
+            if detail.showingCandidates {
                 DiskCandidatesView(model: model, report: report, selected: $selected, reveal: reveal)
-                    .frame(minWidth: 340, idealWidth: 380, maxWidth: .infinity)
+            } else {
+                DiskExplorerView(model: model, report: report, trail: $trail)
             }
             if report.skippedCount > 0 {
                 Divider()
@@ -138,6 +145,17 @@ private struct DiskReportView: View {
                     .padding(10)
             }
         }
+        .onAppear {
+            if detail.scannedAt == report.scannedAt {
+                if let path = detail.folderPath { trail = route(to: path) }
+            } else {
+                detail.scannedAt = report.scannedAt
+                detail.folderPath = nil
+                detail.candidateQuery = ""
+                detail.showingCandidates = false
+            }
+        }
+        .onChange(of: trail.last?.path) { _, path in detail.folderPath = path }
     }
 
     private func total(review: Bool) -> Int64 {
@@ -147,18 +165,25 @@ private struct DiskReportView: View {
     private func metric(_ title: String, bytes: Int64, color: Color = .primary) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(bytes.diskSize).font(.title2.weight(.semibold)).foregroundStyle(color)
+            Text(bytes.diskSize).font(.title3.weight(.semibold)).monospacedDigit().foregroundStyle(color)
         }
-        .fixedSize()
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func reveal(_ path: String) {
+        trail = route(to: path, includeTarget: false)
+        detail.showingCandidates = false
+    }
+
+    private func route(to path: String, includeTarget: Bool = true) -> [DiskFolder] {
         var folder = report.root
         var route: [DiskFolder] = []
-        while let child = folder.children.first(where: { path.hasPrefix($0.path + "/") }) {
+        while let child = folder.children.first(where: {
+            (includeTarget && path == $0.path) || path.hasPrefix($0.path + "/")
+        }) {
             route.append(child)
             folder = child
         }
-        trail = route
+        return route
     }
 }

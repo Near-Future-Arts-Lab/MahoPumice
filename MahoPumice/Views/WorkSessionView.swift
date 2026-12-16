@@ -15,21 +15,14 @@ struct WorkSessionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("作業終了").font(.title2.bold())
-                Spacer()
-                if busy {
+            if busy {
+                HStack {
                     ProgressView().controlSize(.small)
                     if session.running {
                         Text(session.result == nil ? "終了要求と前後の計測中…" : "再計測中…")
                     } else {
                         Text("開発環境を確認中…")
                     }
-                }
-                if session.result == nil {
-                    Button("更新", systemImage: "arrow.clockwise") { Task { await session.refresh() } }
-                } else {
-                    Button("要求後の負荷を再計測", systemImage: "arrow.clockwise") { Task { await session.remeasure() } }
                 }
             }
             if let result = session.result {
@@ -74,6 +67,20 @@ struct WorkSessionView: View {
         }
         .padding(20)
         .disabled(busy)
+        .toolbar {
+            ToolbarItemGroup {
+                Button(session.result == nil ? "更新" : "要求後の負荷を再計測", systemImage: "arrow.clockwise") {
+                    Task {
+                        if session.result == nil {
+                            await session.refresh()
+                        } else {
+                            await session.remeasure()
+                        }
+                    }
+                }
+                .disabled(busy)
+            }
+        }
         .task { if session.result == nil { await session.refresh() } }
         .onChange(of: session.targets.map(\.id)) { _, ids in
             if !selection.isSubset(of: ids) || preset?.selection(in: session.targets) != selection {

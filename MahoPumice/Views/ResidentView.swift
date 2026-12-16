@@ -4,29 +4,19 @@ import SwiftUI
 struct ResidentView: View {
     let processLoad: ProcessLoadState
     @State private var inventory = ResidentInventory()
-    @State private var section = ResidentItem.Kind.login
+    @Environment(DetailState.self) private var detail
     @State private var updating = false
     @State private var updatedAt: Date?
 
     var body: some View {
+        @Bindable var detail = detail
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("常駐アプリ").font(.title2.bold())
-                Spacer()
-                Button(updating ? "更新中…" : "更新", systemImage: "arrow.clockwise") {
-                    Task { await refresh() }
-                }
-                .disabled(updating)
-                Button("ログイン項目を開く", systemImage: "arrow.up.forward.app") {
-                    SMAppService.openSystemSettingsLoginItems()
-                }
-            }
             GroupBox("常駐プロセスの CPU 負荷") {
                 Text(loadDescription)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(6)
             }
-            Picker("表示", selection: $section) {
+            Picker("表示", selection: $detail.residentSection) {
                 ForEach(ResidentItem.Kind.allCases, id: \.self) { kind in
                     Text(kind.rawValue).tag(kind)
                 }
@@ -34,7 +24,7 @@ struct ResidentView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             Text(scope).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            let entries = inventory.items.filter { $0.kind == section }
+            let entries = inventory.items.filter { $0.kind == detail.residentSection }
             List(entries) { entry in
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
@@ -67,11 +57,22 @@ struct ResidentView: View {
             .font(.caption).foregroundStyle(.secondary)
         }
         .padding(20)
+        .toolbar {
+            ToolbarItemGroup {
+                Button(updating ? "更新中…" : "更新", systemImage: "arrow.clockwise") {
+                    Task { await refresh() }
+                }
+                .disabled(updating)
+                Button("ログイン項目を開く", systemImage: "arrow.up.forward.app") {
+                    SMAppService.openSystemSettingsLoginItems()
+                }
+            }
+        }
         .task { await refresh() }
     }
 
     private var scope: String {
-        switch section {
+        switch detail.residentSection {
         case .login:
             "MahoPumice の起動設定と、読み込み時に起動する LaunchAgent を表示します。他のアプリの「ログイン時に開く」を含む一覧は、システム設定で確認できます。"
         case .background:

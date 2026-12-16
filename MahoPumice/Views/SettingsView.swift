@@ -4,35 +4,50 @@ import SwiftUI
 
 struct SettingsView: View {
     let model: AppModel
+    @Environment(AppNavigation.self) private var navigation
 
     var body: some View {
-        TabView {
-            GeneralSettingsView(model: model)
-                .tabItem { Label("一般", systemImage: "gearshape") }
-            TargetSettingsView(model: model)
-                .tabItem { Label("除外ルール", systemImage: "folder") }
-            PermissionSettingsView(model: model)
-                .tabItem { Label("権限", systemImage: "lock.shield") }
+        @Bindable var navigation = navigation
+        VStack(alignment: .leading, spacing: 0) {
+            Picker("設定", selection: $navigation.settingsTab) {
+                Text("一般").tag(SettingsTab.general)
+                Text("通知").tag(SettingsTab.notifications)
+                Text("権限").tag(SettingsTab.permissions)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+
+            switch navigation.settingsTab {
+            case .general:
+                general
+            case .notifications:
+                notifications
+            case .permissions:
+                PermissionSettingsView(model: model)
+                    .disabled(model.isCleaningUp)
+            }
         }
-        .padding()
-        .frame(width: 620, height: 520)
-        .disabled(model.isCleaningUp)
     }
-}
 
-// MARK: - 一般
-
-private struct GeneralSettingsView: View {
-    let model: AppModel
-    @State private var isConfirmingRemoveAll = false
-
-    var body: some View {
+    private var general: some View {
         Form {
-            Section {
+            Section("起動") {
                 Toggle("ログイン時に起動", isOn: Binding(
                     get: { model.isLoginItemEnabled },
                     set: { model.setLoginItem(enabled: $0) }
                 ))
+            }
+            if let error = model.loginItemError { Text(error).foregroundStyle(.red) }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var notifications: some View {
+        Form {
+            Section("通知条件") {
                 Toggle("高負荷が続いたときに通知", isOn: Binding(
                     get: { model.health.enabled },
                     set: { value in Task { await model.health.configure(value) } }
@@ -56,158 +71,17 @@ private struct GeneralSettingsView: View {
                 if let error = model.disk.alerts.error {
                     Text(error).font(.caption).foregroundStyle(.red)
                 }
-                Text("CPU・メモリ圧迫・ディスク I/O・熱状態・空き容量は約5分、常駐プロセスの CPU 負荷は約10分続いた場合に通知します。空き容量は個別に設定できます。")
+            }
+            Section("判定の目安") {
+                LabeledContent("CPU 使用率", value: "90% 以上")
+                LabeledContent("メモリ圧迫", value: "注意以上")
+                LabeledContent("ディスク I/O", value: "読み書き合計 100 MB/s 以上")
+                LabeledContent("熱状態", value: "「高い」以上")
+                Text("上記の高負荷や指定した空き容量の不足が約5分続くと通知します。常駐プロセスは1コアの20%以上の負荷が約10分続くと通知します。")
                     .font(.caption).foregroundStyle(.secondary)
             }
-
-            Section("Time Machine・Spotlight の除外") {
-                Picker("自動除外の間隔", selection: Binding(
-                    get: { model.data.settings.intervalMinutes },
-                    set: { model.setInterval(minutes: $0) }
-                )) {
-                    ForEach(AppSettings.intervalChoices, id: \.self) { minutes in
-                        Text(Self.intervalLabel(minutes)).tag(minutes)
-                    }
-                }
-                if model.data.isPaused {
-                    HStack {
-                        Text("自動除外は停止中です")
-                        Spacer()
-                        Button("自動除外を再開") { Task { await model.resume() } }
-                    }
-                }
-                Text("「除外ルール」で指定した場所とフォルダ名を使って、除外対象を定期的に更新します。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("除外の一括解除") {
-                Text("自動除外を止め、このユーザーがアプリで付けた Time Machine と Spotlight の除外を外します。「既存」の Time Machine 除外は残します。ほかのユーザーの管理対象が残っている間は、補助プログラムの登録を維持します。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Button(model.isCleaningUp ? "除外を外しています…" : "このアプリが付けた除外をすべて外す…", role: .destructive) {
-                    isConfirmingRemoveAll = true
-                }
-                .disabled(!model.canCleanUp)
-            }
-
-            ErrorListView(errors: model.errors)
         }
         .formStyle(.grouped)
-        .confirmationDialog("このアプリが付けた除外をすべて外しますか？", isPresented: $isConfirmingRemoveAll) {
-            Button("すべて外す", role: .destructive) {
-                Task { await model.removeAllExclusions() }
-            }
-        } message: {
-            Text("自動除外を止め、\(model.data.records.count) 件の記録を整理します。解除に失敗した項目は記録に残るので、もう一度お試しください。")
-        }
-    }
-
-    static func intervalLabel(_ minutes: Int) -> String {
-        minutes < 60 ? "\(minutes) 分ごと" : "\(minutes / 60) 時間ごと"
-    }
-}
-
-// MARK: - 除外ルール
-
-private struct TargetSettingsView: View {
-    let model: AppModel
-    @State private var newName = ""
-    @State private var nameError: String?
-    /// 消す前に、自動で除外したフォルダの扱いを確かめている名前
-    @State private var nameToRemove: String?
-
-    var body: some View {
-        Form {
-            Section("除外対象を探す場所") {
-                ForEach(model.data.settings.searchRoots, id: \.self) { root in
-                    HStack {
-                        Text(root.abbreviatedPath)
-                        if model.unreadableRoots.contains(root) {
-                            Text("読めません")
-                                .foregroundStyle(.red)
-                                .help("「権限」タブの案内を見てください")
-                        }
-                        Spacer()
-                        Button("削除") { model.removeSearchRoot(root) }
-                    }
-                }
-                Button("場所を追加…", action: chooseRoots)
-            }
-
-            Section {
-                ForEach(model.data.settings.folderNames, id: \.self) { name in
-                    HStack {
-                        Text(name).monospaced()
-                        Spacer()
-                        Button("削除") { requestRemoval(of: name) }
-                            // 探している途中だと、探した結果で記録が上書きされるので待ってもらう
-                            .disabled(model.isScanning)
-                    }
-                }
-                HStack {
-                    TextField("フォルダ名", text: $newName, prompt: Text("フォルダ名（例: vendor）"))
-                        .labelsHidden()
-                        .onSubmit(addName)
-                    Button("フォルダ名を追加", action: addName)
-                }
-                if let nameError {
-                    Text(nameError).foregroundStyle(.red).font(.caption)
-                }
-            } header: {
-                Text("除外するフォルダ名")
-            } footer: {
-                Text("名前が完全に一致したフォルダを Time Machine のバックアップから除外し、その中は探しません。Spotlight の除外が有効な場合は、名前が「.」で始まらないフォルダを検索からも除外します。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .formStyle(.grouped)
-        .confirmationDialog(
-            "「\(nameToRemove ?? "")」を除外名から消します",
-            isPresented: Binding(
-                get: { nameToRemove != nil },
-                set: { if !$0 { nameToRemove = nil } }
-            ),
-            presenting: nameToRemove
-        ) { name in
-            Button("\(model.autoExcludedRecords(named: name).count) 件の除外も外す") {
-                Task { await model.removeFolderName(name, releaseExclusions: true) }
-            }
-            Button("名前だけ消す（除外は残す）") {
-                Task { await model.removeFolderName(name, releaseExclusions: false) }
-            }
-            Button("キャンセル", role: .cancel) {}
-        } message: { name in
-            Text("この名前でアプリが自動で除外したフォルダが \(model.autoExcludedRecords(named: name).count) 件あります。除外も外すと Time Machine と Spotlight の対象に戻し、すぐ探し直して、中にある node_modules などを除外します。手動で追加したものと、もとから除外されていたものは残します。")
-        }
-    }
-
-    /// 自動で除外したフォルダがある名前は、除外も外すかを確かめてから消す
-    private func requestRemoval(of name: String) {
-        if model.autoExcludedRecords(named: name).isEmpty {
-            Task { await model.removeFolderName(name, releaseExclusions: false) }
-        } else {
-            nameToRemove = name
-        }
-    }
-
-    private func addName() {
-        nameError = model.addFolderName(newName)
-        if nameError == nil {
-            newName = ""
-        }
-    }
-
-    private func chooseRoots() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = true
-        panel.prompt = "追加"
-        panel.message = "除外対象のフォルダを探す場所を選んでください"
-        guard panel.runModal() == .OK else { return }
-        model.addSearchRoots(panel.urls)
     }
 }
 
@@ -291,7 +165,7 @@ private struct PermissionSettingsView: View {
                 NSWorkspace.shared.open(Self.fullDiskAccessURL)
             }
         case .active:
-            Text("node_modules などを Spotlight の除外リストに入れています。システム設定から手動で入れた除外は、「除外管理」で「システム設定」に切り替えて解除できます。")
+            Text("node_modules などを Spotlight の除外リストに入れています。システム設定から手動で入れた除外は、「バックアップと検索」の登録一覧で登録元を「システム設定」に切り替えて解除できます。")
                 .font(.caption)
         case .failed(let message):
             Text(message)

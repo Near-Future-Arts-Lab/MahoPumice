@@ -136,7 +136,7 @@ final class HealthMonitor {
 
     private func send(_ id: String, _ title: String, _ message: String) async -> Bool {
         do {
-            try await notifier.notify(id: id, title: title, body: message + "。メニューの「総合診断」で確認できます。")
+            try await notifier.notify(id: id, title: title, body: message + "。「概要」で確認できます。")
             error = nil
             return true
         } catch {

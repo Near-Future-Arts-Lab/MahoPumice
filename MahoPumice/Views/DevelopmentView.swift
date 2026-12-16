@@ -5,20 +5,11 @@ struct DevelopmentView: View {
     @State private var selection = Set<String>()
     @State private var pending: [DevelopmentItem] = []
     @State private var confirming = false
-    @State private var results: [String] = []
+    @Environment(DetailState.self) private var detail
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("開発環境").font(.title2.bold())
-                Spacer()
-                if model.isBusy { ProgressView().controlSize(.small) }
-                Button("更新", systemImage: "arrow.clockwise") {
-                    Task { await model.refresh() }
-                }
-                .disabled(model.isBusy)
-            }
             Text("種類ごとに稼働時間の長い順で表示します。使っていないことを確認して、停止するものを選んでください。")
                 .foregroundStyle(.secondary)
             SimulatorCheckRow(model: model)
@@ -50,13 +41,13 @@ struct DevelopmentView: View {
             ForEach(model.warnings, id: \.self) { warning in
                 Label(warning, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.secondary)
             }
-            if !results.isEmpty {
+            if !detail.developmentResults.isEmpty {
                 HStack(alignment: .top) {
                     ScrollView {
-                        Text(results.joined(separator: "\n")).frame(maxWidth: .infinity, alignment: .leading)
+                        Text(detail.developmentResults.joined(separator: "\n")).frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
                     }.frame(maxHeight: 76)
-                    Button("閉じる", systemImage: "xmark.circle") { results = [] }
+                    Button("閉じる", systemImage: "xmark.circle") { detail.developmentResults = [] }
                         .labelStyle(.iconOnly).buttonStyle(.plain)
                 }
             }
@@ -73,6 +64,14 @@ struct DevelopmentView: View {
             }
         }
         .padding(20)
+        .toolbar {
+            ToolbarItemGroup {
+                Button(model.isBusy ? "確認中…" : "更新", systemImage: "arrow.clockwise") {
+                    Task { await model.refresh() }
+                }
+                .disabled(model.isBusy)
+            }
+        }
         .task { await model.refresh() }
         .onChange(of: model.items.map(\.id)) { _, ids in selection.formIntersection(ids) }
         .sheet(isPresented: $confirming) {
@@ -89,8 +88,8 @@ struct DevelopmentView: View {
                         let targets = pending
                         confirming = false
                         selection.removeAll()
-                        results = []
-                        Task { results = await model.stop(targets) }
+                        detail.developmentResults = []
+                        Task { detail.developmentResults = await model.stop(targets) }
                     }
                     .disabled(model.isBusy)
                 }

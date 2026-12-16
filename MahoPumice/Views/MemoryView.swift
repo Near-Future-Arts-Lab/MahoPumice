@@ -28,18 +28,20 @@ extension MemoryPressure {
 
 struct MemoryView: View {
     let monitor: MemoryMonitor
-    private enum Page { case usage, history, incidents }
-    @State private var page = Page.usage
-    @State private var metric = MemoryMetric.used
+    @Environment(DetailState.self) private var detail
     @State private var confirmingClear = false
-    @State private var selectedApp: String?
-    @State private var aiOnly = false
-    @State private var query = ""
-    // 終了した CLI のグループは再計測で一覧から消えるため、結果は詳細パネルの外に保持する。
-    @State private var terminationResults: [String] = []
 
     var body: some View {
+        @Bindable var detail = detail
         VStack(spacing: 0) {
+            Picker("表示", selection: $detail.memoryPage) {
+                Text("使用状況").tag(DetailState.MemoryPage.usage)
+                Text("履歴").tag(DetailState.MemoryPage.history)
+                Text("圧迫記録").tag(DetailState.MemoryPage.incidents)
+            }
+            .labelsHidden().pickerStyle(.segmented).fixedSize()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20).padding(.top, 16)
             if let snapshot = monitor.latest {
                 summary(snapshot)
                 Divider()
@@ -48,20 +50,13 @@ struct MemoryView: View {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red).textSelection(.enabled).padding(8)
             }
-            Picker("表示", selection: $page) {
-                Text("アプリ別").tag(Page.usage)
-                Text("使用量の履歴").tag(Page.history)
-                Text("圧迫時の記録").tag(Page.incidents)
-            }
-            .labelsHidden().pickerStyle(.segmented).fixedSize().padding(.vertical, 12)
-            Divider()
-            if !terminationResults.isEmpty {
+            if !detail.terminationResults.isEmpty {
                 HStack(alignment: .top) {
                     ScrollView {
-                        Text(terminationResults.joined(separator: "\n")).frame(maxWidth: .infinity, alignment: .leading)
+                        Text(detail.terminationResults.joined(separator: "\n")).frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
                     }.frame(maxHeight: 76)
-                    Button("閉じる", systemImage: "xmark.circle") { terminationResults = [] }
+                    Button("閉じる", systemImage: "xmark.circle") { detail.terminationResults = [] }
                         .labelStyle(.iconOnly).buttonStyle(.plain)
                 }
                 .font(.callout).padding(10).background(.blue.opacity(0.08))
@@ -81,7 +76,7 @@ struct MemoryView: View {
             }
             .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 9)
         }
-        .frame(minWidth: 820, minHeight: 520)
+        .frame(minWidth: 680, minHeight: 520)
         .toolbar {
             ToolbarItem {
                 Button(monitor.isBusy ? "計測中…" : "今すぐ計測", systemImage: "arrow.clockwise") {
@@ -94,7 +89,7 @@ struct MemoryView: View {
         }
         .confirmationDialog("メモリの履歴をすべて消去しますか？", isPresented: $confirmingClear) {
             Button("履歴を消去", role: .destructive) {
-                metric = .used
+                detail.metric = .used
                 Task { await monitor.clear() }
             }
         } message: {
@@ -104,17 +99,18 @@ struct MemoryView: View {
 
     @ViewBuilder
     private var pageContent: some View {
-        switch page {
+        @Bindable var detail = detail
+        switch detail.memoryPage {
         case .usage:
             if let snapshot = monitor.latest {
                 MemoryApplicationsView(snapshot: snapshot, growth: monitor.history.growth,
-                                       selection: $selectedApp, aiOnly: $aiOnly, query: $query,
+                                       selection: $detail.selectedApp, aiOnly: $detail.aiOnly, query: $detail.memoryQuery,
                                        showHistory: { name in
-                                           metric = .application(name)
-                                           page = .history
+                                           detail.metric = .application(name)
+                                           detail.memoryPage = .history
                                        },
                                        terminated: { results in
-                                           terminationResults = results
+                                           detail.terminationResults = results
                                            Task {
                                                // SIGTERM 後の後片付けを待ってから計測し直す。
                                                try? await Task.sleep(for: .seconds(1))
@@ -128,7 +124,7 @@ struct MemoryView: View {
                                        description: Text("「今すぐ計測」で再試行できます。"))
             }
         case .history:
-            MemoryHistoryView(history: monitor.history, latest: monitor.latest, metric: $metric)
+            MemoryHistoryView(history: monitor.history, latest: monitor.latest, metric: $detail.metric)
         case .incidents:
             MemoryIncidentsView(history: monitor.history)
         }
@@ -137,7 +133,7 @@ struct MemoryView: View {
     private func summary(_ snapshot: MemorySnapshot) -> some View {
         HStack(spacing: 20) {
             VStack(alignment: .leading, spacing: 5) {
-                Text("メモリプレッシャー").font(.caption).foregroundStyle(.secondary)
+                Text("メモリ圧迫").font(.caption).foregroundStyle(.secondary)
                 Label(snapshot.pressure.label, systemImage: snapshot.pressure.symbol)
                     .font(.title3.bold()).foregroundStyle(snapshot.pressure.color)
             }
@@ -219,7 +215,7 @@ private struct MemoryApplicationsView: View {
                     }
                     .listStyle(.inset)
                 }
-                .frame(minWidth: 330, idealWidth: 400, maxWidth: 530)
+                .frame(minWidth: 280, idealWidth: 400, maxWidth: 530)
                 if let selected {
                     MemoryDetailView(group: selected, showHistory: showHistory, terminated: terminated)
                         .id(selected.id)
@@ -291,7 +287,7 @@ private struct MemoryDetailView: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(16)
-        .frame(minWidth: 410, maxWidth: .infinity, maxHeight: .infinity)
+        .frame(minWidth: 375, maxWidth: .infinity, maxHeight: .infinity)
         .sheet(isPresented: Binding(get: { !pending.isEmpty }, set: { if !$0 { pending = [] } })) {
             confirmation
         }

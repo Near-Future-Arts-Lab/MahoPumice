@@ -1,14 +1,7 @@
 import AppKit
 import SwiftUI
 
-enum WindowID {
-    static let exclusions = "exclusion-list"
-    static let disk = "disk-usage"
-    static let diagnostics = "diagnostics"
-    static let development = "development"
-    static let memory = "memory"
-    static let settings = "settings"
-}
+enum WindowID { static let main = "main" }
 
 @main
 struct MahoPumiceApp: App {
@@ -17,55 +10,25 @@ struct MahoPumiceApp: App {
     var body: some Scene {
         MenuBarExtra {
             MenuContentView(model: appDelegate.model)
+                .environment(appDelegate.navigation)
         } label: {
             Image(systemName: "folder.badge.minus")
                 .accessibilityLabel("MahoPumice")
         }
 
-        Window("除外管理", id: WindowID.exclusions) {
-            ExclusionManagementView(model: appDelegate.model)
+        Window("MahoPumice", id: WindowID.main) {
+            MainWindow(model: appDelegate.model)
+                .environment(appDelegate.navigation)
         }
-        .defaultLaunchBehavior(.suppressed)
-        .defaultSize(width: 900, height: 560)
+        .defaultLaunchBehavior(appDelegate.verifyingDiagnostics || appDelegate.verifyingMemory ? .presented : .suppressed)
+        .defaultSize(width: 1120, height: 720)
         .commands {
-            // ウインドウ表示中はメインメニューが出るため、⌘Q で常駐ごと終了しないようにする。
-            // 完全な終了はメニューバーのメニューから行う。
+            NavigationCommands(model: appDelegate.model, navigation: appDelegate.navigation)
             CommandGroup(replacing: .appTermination) {
-                Button("ウインドウをすべて閉じる") { appDelegate.closeAllWindows() }
+                Button("ウインドウを閉じる") { appDelegate.closeAllWindows() }
                     .keyboardShortcut("q")
             }
         }
-
-        Window("ディスク使用量", id: WindowID.disk) {
-            DiskUsageView(model: appDelegate.model)
-        }
-        .defaultLaunchBehavior(.suppressed)
-        .defaultSize(width: 1120, height: 700)
-
-        Window("総合診断", id: WindowID.diagnostics) {
-            DiagnosticsView(model: appDelegate.model)
-        }
-        .defaultLaunchBehavior(appDelegate.verifyingDiagnostics ? .presented : .suppressed)
-        .defaultSize(width: 1040, height: 680)
-
-        Window("開発環境", id: WindowID.development) {
-            DevelopmentView(model: appDelegate.model.session.development)
-                .frame(minWidth: 730, minHeight: 520)
-        }
-        .defaultLaunchBehavior(.suppressed)
-        .defaultSize(width: 820, height: 600)
-
-        Window("メモリ診断", id: WindowID.memory) {
-            MemoryView(monitor: appDelegate.model.memory)
-        }
-        .defaultLaunchBehavior(appDelegate.verifyingMemory ? .presented : .suppressed)
-        .defaultSize(width: 980, height: 680)
-
-        Window("MahoPumice の設定", id: WindowID.settings) {
-            SettingsView(model: appDelegate.model)
-        }
-        .defaultLaunchBehavior(.suppressed)
-        .windowResizability(.contentSize)
     }
 }
 
@@ -78,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let verifyingMemory = false
     let verifyingDiagnostics = false
     #endif
+    lazy var navigation = AppNavigation(page: verifyingMemory ? .memory : .overview)
     private var migrationError: Error?
     lazy var model: AppModel = {
         if !verifyingMemory && !verifyingDiagnostics {
@@ -104,9 +68,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.informativeText = "\(migrationError.localizedDescription)\n旧版のデータは残っています。保存先の状態を確認してから、MahoPumice を開き直してください。"
             alert.runModal()
             NSApp.terminate(nil)
-        } else if verifyingDiagnostics {
+        } else if verifyingDiagnostics || verifyingMemory {
             Task { await model.health.refresh() }
-        } else if verifyingMemory {
             model.memory.start()
         } else {
             model.start()

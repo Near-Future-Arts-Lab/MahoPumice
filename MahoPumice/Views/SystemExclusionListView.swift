@@ -5,7 +5,7 @@ import SwiftUI
 struct SystemExclusionListView: View {
     let model: AppModel
     let filterText: String
-    @Environment(\.openWindow) private var openWindow
+    @Environment(AppNavigation.self) private var navigation
     @State private var sortOrder = [KeyPathComparator(\SystemExclusionEntry.path)]
     @State private var selection: Set<SystemExclusionEntry.ID> = []
     /// nil のときはすべての種類を出す
@@ -65,8 +65,7 @@ struct SystemExclusionListView: View {
                             .tag(Optional(kind))
                     }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                .pickerStyle(.menu)
                 .fixedSize()
             } else {
                 Text(model.spotlightState.summary)
@@ -158,9 +157,8 @@ struct SystemExclusionListView: View {
             Text("システム設定の除外を読むには、補助プログラムが使える状態になっている必要があります。設定の「権限」タブで確認してください。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Button("設定を開く") {
-                openWindow(id: WindowID.settings)
-                NSApp.activate()
+            Button("権限を確認") {
+                navigation.showSettings(.permissions)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
