@@ -50,6 +50,7 @@ struct WorkSessionView: View {
                         ForEach(session.apps) { app in choice(.app(app)) }
                     }
                     Section("開発環境の停止") {
+                        SimulatorCheckRow(model: session.development)
                         ForEach(session.development.items) { item in choice(.development(item)) }
                         ForEach(session.development.warnings, id: \.self) { warning in
                             Text(warning).font(.callout).foregroundStyle(.secondary)

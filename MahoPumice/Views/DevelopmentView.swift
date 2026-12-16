@@ -21,6 +21,7 @@ struct DevelopmentView: View {
             }
             Text("種類ごとに稼働時間の長い順で表示します。使っていないことを確認して、停止するものを選んでください。")
                 .foregroundStyle(.secondary)
+            SimulatorCheckRow(model: model)
             if model.items.isEmpty {
                 ContentUnavailableView(model.isBusy ? "開発環境を確認中…" : "停止候補がありません",
                                        systemImage: "terminal")
@@ -61,7 +62,7 @@ struct DevelopmentView: View {
             }
             Divider()
             HStack {
-                Text("自分の開発用ランタイムの TCP 待受、ローカル Docker、起動中のシミュレータが対象です。")
+                Text("自動確認の対象は開発用ランタイムの TCP 待受とローカル Docker です。")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("選択した \(selection.count) 件を停止…") {
@@ -122,5 +123,22 @@ struct DevelopmentView: View {
         }
         .padding(.vertical, 5)
         .help(item.startedAt.formatted(date: .abbreviated, time: .standard) + " に起動")
+    }
+}
+
+struct SimulatorCheckRow: View {
+    let model: DevelopmentModel
+
+    var body: some View {
+        HStack {
+            Button("シミュレータも確認", systemImage: "iphone") {
+                Task { await model.refresh(includeSimulators: true) }
+            }
+            .buttonStyle(.bordered)
+            .disabled(model.isBusy)
+            Text(model.didCheckSimulators ? "起動中のシミュレータも確認対象に含めました。" : "Xcode の設定によっては認証を求められます。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 }

@@ -68,11 +68,13 @@ final class DevelopmentModel {
     private(set) var isBusy = false
     private(set) var warnings: [String] = []
 
-    func refresh() async {
+    private(set) var didCheckSimulators = false
+
+    func refresh(includeSimulators: Bool = false) async {
         guard !isBusy else { return }
         isBusy = true
         defer { isBusy = false }
-        await reload()
+        await reload(includeSimulators: includeSimulators)
     }
 
     func stop(_ targets: [DevelopmentItem]) async -> [String] {
@@ -83,15 +85,17 @@ final class DevelopmentModel {
         let results = await Task.detached(priority: .userInitiated) {
             DevelopmentService.stop(targets)
         }.value
-        await reload()
+        await reload(includeSimulators: targets.contains { $0.kind == .simulator })
         return results
     }
 
-    private func reload() async {
+    private func reload(includeSimulators: Bool) async {
         (items, warnings) = await Task.detached(priority: .utility) {
             var items: [DevelopmentItem] = []
             var warnings: [String] = []
-            for kind in DevelopmentItem.Kind.allCases {
+            // Xcode の更新後などは xcrun がインストール認証を求めるため、自動更新では呼ばない。
+            let kinds: [DevelopmentItem.Kind] = includeSimulators ? [.server, .container, .simulator] : [.server, .container]
+            for kind in kinds {
                 do {
                     items += try DevelopmentService.list(kind).sorted { $0.startedAt < $1.startedAt }
                 } catch {
@@ -100,5 +104,6 @@ final class DevelopmentModel {
             }
             return (items, warnings)
         }.value
+        didCheckSimulators = includeSimulators
     }
 }
