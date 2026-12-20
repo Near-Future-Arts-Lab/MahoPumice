@@ -58,6 +58,7 @@ struct MemoryGroup: Identifiable, Sendable {
     private static let aiApps: Set<String> = [
         "claude", "claude code", "chatgpt", "codex", "cursor", "gemini", "antigravity",
         "ollama", "lm studio", "windsurf", "copilot", "perplexity", "cursor-agent",
+        "orca", "t3 code", "sakana code",
         // Grok Build は Cursor の名称変更後の表示名。将来 .app 名が変わった場合に備える。
         "grok build", "grok bot", "muse",
     ]

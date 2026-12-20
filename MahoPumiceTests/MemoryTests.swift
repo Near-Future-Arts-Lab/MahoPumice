@@ -63,6 +63,17 @@ struct MemoryTests {
         #expect(groups.reduce(0) { $0 + $1.bytes } == 45)
     }
 
+    @Test("Orca・T3 Code・Sakana Code を AI ツールとして判定")
+    func additionalAITools() {
+        let processes = [
+            MemoryProcess(id: 20, parent: 1, command: "/Applications/Orca.app/Contents/MacOS/Orca", bytes: 10),
+            MemoryProcess(id: 21, parent: 1, command: "/Applications/T3 Code.app/Contents/MacOS/T3 Code", bytes: 10),
+            MemoryProcess(id: 22, parent: 1, command: "/Applications/Sakana Code.app/Contents/MacOS/Sakana Code", bytes: 10),
+        ]
+        let groups = MemoryGroup.aggregate(processes)
+        #expect(groups.filter(\.isAI).map(\.name).sorted() == ["Orca", "Sakana Code", "T3 Code"])
+    }
+
     @Test("同じアプリの複数の CLI に子プロセスを割り当て、入れ子の分を二重計上しない")
     func commandGroups() throws {
         let processes = [
