@@ -15,8 +15,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "2.0.2"
-    CURRENT_PROJECT_VERSION: "17"
+    MARKETING_VERSION: "2.0.3"
+    CURRENT_PROJECT_VERSION: "18"
     # 補助プログラムの登録とフルディスクアクセスの許可を保つには、ビルドしても変わらない署名が要るので
     # Personal Team の Apple Development 証明書で署名する（特別な権限は使わないのでプロファイルは不要）
     CODE_SIGN_STYLE: Manual
