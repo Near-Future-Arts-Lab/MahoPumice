@@ -8,6 +8,8 @@ struct MenuContentView: View {
     var body: some View {
         if let health = model.health.latest {
             Text("CPU \(health.cpuText)　メモリ圧迫 \(model.memory.latest?.pressure.label ?? health.pressure.label)")
+            let used = model.memory.latest?.used ?? health.usedMemory
+            Text("使用メモリ（概算） \(used?.memorySize ?? "不明")")
             if let space = health.space {
                 Text("ディスクの空き \(space.free.diskSize)")
             }
