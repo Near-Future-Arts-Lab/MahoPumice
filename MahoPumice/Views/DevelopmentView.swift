@@ -16,6 +16,7 @@ struct DevelopmentView: View {
             if model.items.isEmpty {
                 ContentUnavailableView(model.isBusy ? "開発環境を確認中…" : "停止候補がありません",
                                        systemImage: "terminal")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
                     ForEach(DevelopmentItem.Kind.allCases, id: \.self) { kind in

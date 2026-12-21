@@ -88,6 +88,7 @@ struct MemoryHistoryView: View {
             } else {
                 ContentUnavailableView("この期間の記録がありません", systemImage: "chart.xyaxis.line",
                                        description: Text("計測時の使用量が上位30件に入ったアプリを記録します。"))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .padding(20)

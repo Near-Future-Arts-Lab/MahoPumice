@@ -62,6 +62,7 @@ struct DiskUsageView: View {
                     Button("ホームをスキャン") { model.scanDisk(home) }
                         .buttonStyle(.borderedProminent)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .frame(minWidth: 680, minHeight: 540)

@@ -41,6 +41,7 @@ struct JetsamView: View {
             } else {
                 ContentUnavailableView("解析できる JetsamEvent がありません", systemImage: "doc.text.magnifyingglass",
                     description: Text("macOS がログを残していない場合や、読み取り権限がない場合は表示できません。"))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             Text(result.truncated ? "更新日時が新しい 50 件を対象にしています。" : "ユーザとシステムの DiagnosticReports（Retired を含む）を参照します。")
                 .font(.caption).foregroundStyle(.secondary)

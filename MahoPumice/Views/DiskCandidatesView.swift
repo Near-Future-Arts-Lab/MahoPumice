@@ -119,8 +119,10 @@ struct DiskCandidatesView: View {
             if report.candidates.isEmpty {
                 ContentUnavailableView("候補はありません", systemImage: "checkmark.circle",
                                        description: Text("種類ごとの合計が 50 MB 以上の候補を表示します。"))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if items.isEmpty {
                 ContentUnavailableView.search(text: detail.candidateQuery)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 if detail.candidateQuery.isEmpty {
                     groupedList(candidateGroups(items), excluded: excluded)

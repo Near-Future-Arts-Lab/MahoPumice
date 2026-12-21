@@ -71,6 +71,7 @@ struct DiskExplorerView: View {
                         Button("このフォルダを詳しくスキャン") { model.scanDisk(URL(fileURLWithPath: folder.path)) }
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if detail.diskList {
                 List {
                     ForEach(folder.children) { child in

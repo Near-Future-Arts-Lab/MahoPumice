@@ -107,8 +107,10 @@ struct TrashVolumePicker: View {
             } else if let failure {
                 ContentUnavailableView("ゴミ箱を確認できません", systemImage: "exclamationmark.triangle",
                                        description: Text(failure))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if volumes.isEmpty {
                 ContentUnavailableView("ゴミ箱が見つかりません", systemImage: "trash")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(volumes) { volume in
                     HStack {
