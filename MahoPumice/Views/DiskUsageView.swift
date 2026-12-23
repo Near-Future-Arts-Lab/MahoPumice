@@ -68,13 +68,18 @@ struct DiskUsageView: View {
         .frame(minWidth: 680, minHeight: 540)
         .toolbar {
             if let report = disk.report, disk.scanningRoot == nil, !disk.isMoving {
-                ToolbarItemGroup {
+                ToolbarItem {
                     Menu("場所を変更", systemImage: "folder") {
                         Button("ホームをスキャン") { model.scanDisk(home) }
                         Button("フォルダを選択…", action: chooseRoot)
                         Divider()
                         Button("保存した結果を消去") { Task { await disk.clear() } }
                     }
+                    .help("場所を変更")
+                }
+                // macOS 26 以降は隣り合うボタンが1つの背景にまとめられるため、間を空けて分ける。
+                if #available(macOS 26.0, *) { ToolbarSpacer(.fixed) }
+                ToolbarItem {
                     Button("再スキャン", systemImage: "arrow.clockwise") {
                         model.scanDisk(URL(fileURLWithPath: report.root.path))
                     }

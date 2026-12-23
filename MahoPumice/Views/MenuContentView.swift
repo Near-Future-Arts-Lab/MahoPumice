@@ -25,6 +25,7 @@ struct MenuContentView: View {
         PageLinks(model: model, navigation: navigation, inMenuBar: true)
         Divider()
         UpdateExclusionsButton(model: model)
+            .labelStyle(.titleOnly)
             .keyboardShortcut("r")
         if model.data.isPaused {
             Button("自動除外を再開") { Task { await model.resume() } }

@@ -82,7 +82,7 @@ struct MemoryView: View {
                 Button(monitor.isBusy ? "計測中…" : "今すぐ計測", systemImage: "arrow.clockwise") {
                     Task { await monitor.refresh() }
                 }
-                .labelStyle(.titleAndIcon)
+                .help("今すぐ計測")
                 .disabled(monitor.isBusy)
                 .keyboardShortcut("r")
             }

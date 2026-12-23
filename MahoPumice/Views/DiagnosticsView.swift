@@ -5,6 +5,15 @@ extension HealthSnapshot {
         cpuPercent.map { "\(Int($0.rounded()))%" } ?? "不明"
     }
 
+    /// 使用メモリの概算を搭載量から引いた値。ファイルキャッシュなど、すぐに再利用できる領域も空きに含む。
+    var freeMemory: Int64? {
+        usedMemory.map { max(0, Int64(ProcessInfo.processInfo.physicalMemory) - $0) }
+    }
+
+    func isLowOnSpace(threshold: Int) -> Bool {
+        threshold > 0 && (space.map { $0.free < Int64(threshold) * 1_000_000_000 } ?? false)
+    }
+
     var thermalText: String {
         switch thermal {
         case .nominal: "正常"
@@ -50,15 +59,17 @@ struct HealthOverview: View {
             }
         }
         .toolbar {
-            ToolbarItemGroup {
-                if let date = monitor.latest?.date {
-                    Text("最終計測 " + date.formatted(date: .omitted, time: .standard))
-                        .font(.callout).foregroundStyle(.secondary).monospacedDigit()
-                }
+            // macOS 26 以降は隣り合う項目が1つのボタンのような背景にまとめられるため、日時だけ背景から外す。
+            if #available(macOS 26.0, *) {
+                ToolbarItem { lastMeasured }.sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem { lastMeasured }
+            }
+            ToolbarItem {
                 Button(monitor.refreshing ? "計測中…" : "今すぐ計測", systemImage: "arrow.clockwise") {
                     Task { await monitor.refresh() }
                 }
-                .labelStyle(.titleAndIcon)
+                .help("今すぐ計測")
                 .disabled(monitor.refreshing)
                 .keyboardShortcut("r")
             }
@@ -66,8 +77,16 @@ struct HealthOverview: View {
         .task { if monitor.latest == nil { await monitor.refresh() } }
     }
 
+    @ViewBuilder
+    private var lastMeasured: some View {
+        if let date = monitor.latest?.date {
+            Text("最終計測 " + date.formatted(date: .omitted, time: .standard))
+                .font(.callout).foregroundStyle(.secondary).monospacedDigit()
+        }
+    }
+
     private func lowSpace(_ sample: HealthSnapshot) -> Bool {
-        threshold > 0 && (sample.space.map { $0.free < Int64(threshold) * 1_000_000_000 } ?? false)
+        sample.isLowOnSpace(threshold: threshold)
     }
 
     @ViewBuilder
@@ -102,7 +121,6 @@ struct HealthOverview: View {
 
     private func resources(_ sample: HealthSnapshot) -> some View {
         let total = Int64(ProcessInfo.processInfo.physicalMemory)
-        let usedDisk = sample.space.map { max(0, $0.total - $0.free) }
         return VStack(alignment: .leading, spacing: 10) {
             Text("リソース").font(.headline)
             GroupBox {
@@ -112,22 +130,22 @@ struct HealthOverview: View {
                                   warning: HealthIssue.cpu.detected(in: sample))
                     Divider()
                     Button { navigation.show(.memory) } label: {
-                        ResourceGauge(title: "メモリ使用量", symbol: "memorychip",
-                                      value: sample.usedMemory?.memorySize ?? "不明", total: total.memorySize,
+                        ResourceGauge(title: "メモリの空き", symbol: "memorychip",
+                                      value: sample.freeMemory?.memorySize ?? "不明", total: total.memorySize,
                                       fraction: sample.usedMemory.map { Double($0) / Double(total) },
                                       warning: sample.pressure.isHigh)
                     }
                     Divider()
                     Button { navigation.show(.disk) } label: {
-                        ResourceGauge(title: "ディスク使用量", symbol: "internaldrive",
-                                      value: usedDisk?.diskSize ?? "不明", total: sample.space?.total.diskSize ?? "不明",
+                        ResourceGauge(title: "ディスクの空き", symbol: "internaldrive",
+                                      value: sample.space?.free.diskSize ?? "不明", total: sample.space?.total.diskSize ?? "不明",
                                       fraction: sample.space.map { Double(max(0, $0.total - $0.free)) / Double($0.total) },
                                       warning: lowSpace(sample))
                     }
                 }
                 .buttonStyle(.plain)
                 .padding(.vertical, 10)
-                .help("CPU は全コアの直近約\(Int(sample.interval.rounded()))秒の平均、メモリは概算、ディスクはホームがあるボリュームです。")
+                .help("CPU は全コアの直近約\(Int(sample.interval.rounded()))秒の平均、メモリは概算、ディスクはホームがあるボリュームです。円グラフは使用率を示します。")
             }
         }
     }

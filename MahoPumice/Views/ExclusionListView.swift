@@ -6,7 +6,7 @@ struct UpdateExclusionsButton: View {
     let model: AppModel
 
     var body: some View {
-        Button(model.isScanning ? "除外対象を更新中…" : "除外を更新") {
+        Button(model.isScanning ? "除外対象を更新中…" : "除外を更新", systemImage: "arrow.clockwise") {
             Task { await model.scanNow() }
         }
         .disabled(model.isScanning || model.isCleaningUp)

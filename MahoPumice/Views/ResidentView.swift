@@ -58,14 +58,20 @@ struct ResidentView: View {
         }
         .padding(20)
         .toolbar {
-            ToolbarItemGroup {
+            ToolbarItem {
                 Button(updating ? "更新中…" : "更新", systemImage: "arrow.clockwise") {
                     Task { await refresh() }
                 }
                 .disabled(updating)
+                .help("更新")
+            }
+            // macOS 26 以降は隣り合うボタンが1つの背景にまとめられるため、間を空けて分ける。
+            if #available(macOS 26.0, *) { ToolbarSpacer(.fixed) }
+            ToolbarItem {
                 Button("ログイン項目を開く", systemImage: "arrow.up.forward.app") {
                     SMAppService.openSystemSettingsLoginItems()
                 }
+                .help("ログイン項目を開く")
             }
         }
         .task { await refresh() }

@@ -79,6 +79,7 @@ struct WorkSessionView: View {
                     }
                 }
                 .disabled(busy)
+                .help(session.result == nil ? "更新" : "要求後の負荷を再計測")
             }
         }
         .task { if session.result == nil { await session.refresh() } }

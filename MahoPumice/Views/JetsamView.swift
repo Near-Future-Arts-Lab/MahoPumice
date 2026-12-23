@@ -51,6 +51,7 @@ struct JetsamView: View {
             ToolbarItemGroup {
                 Button("更新", systemImage: "arrow.clockwise") { refreshID = UUID() }
                     .disabled(loading)
+                    .help("更新")
             }
         }
         .task(id: refreshID) {

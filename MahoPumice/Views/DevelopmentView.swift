@@ -71,6 +71,7 @@ struct DevelopmentView: View {
                     Task { await model.refresh() }
                 }
                 .disabled(model.isBusy)
+                .help("更新")
             }
         }
         .task { await model.refresh() }
