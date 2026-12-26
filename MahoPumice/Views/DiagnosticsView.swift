@@ -130,15 +130,18 @@ struct HealthOverview: View {
                                   warning: HealthIssue.cpu.detected(in: sample))
                     Divider()
                     Button { navigation.show(.memory) } label: {
-                        ResourceGauge(title: "メモリの空き", symbol: "memorychip",
-                                      value: sample.freeMemory?.memorySize ?? "不明", total: total.memorySize,
+                        ResourceGauge(title: "メモリ使用量", symbol: "memorychip",
+                                      value: sample.usedMemory?.memorySize ?? "不明", total: total.memorySize,
+                                      free: sample.freeMemory?.memorySize ?? "不明",
                                       fraction: sample.usedMemory.map { Double($0) / Double(total) },
                                       warning: sample.pressure.isHigh)
                     }
                     Divider()
                     Button { navigation.show(.disk) } label: {
-                        ResourceGauge(title: "ディスクの空き", symbol: "internaldrive",
-                                      value: sample.space?.free.diskSize ?? "不明", total: sample.space?.total.diskSize ?? "不明",
+                        ResourceGauge(title: "ディスク使用量", symbol: "internaldrive",
+                                      value: sample.space.map { max(0, $0.total - $0.free).diskSize } ?? "不明",
+                                      total: sample.space?.total.diskSize ?? "不明",
+                                      free: sample.space?.free.diskSize ?? "不明",
                                       fraction: sample.space.map { Double(max(0, $0.total - $0.free)) / Double($0.total) },
                                       warning: lowSpace(sample))
                     }
@@ -220,6 +223,7 @@ private struct ResourceGauge: View {
     let symbol: String
     let value: String
     var total: String?
+    var free: String?
     let fraction: Double?
     let warning: Bool
 
@@ -248,6 +252,12 @@ private struct ResourceGauge: View {
                     VStack(alignment: .leading, spacing: 1) { amounts }
                 }
                 .monospacedDigit()
+                if let free {
+                    Text("空き容量 " + free)
+                        .font(.callout)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .padding(.horizontal, 12)
