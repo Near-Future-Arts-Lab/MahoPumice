@@ -1,3 +1,5 @@
+<img src="screenshots/icon.webp" width="128" height="128" alt="MahoPumice のアイコン">
+
 # MahoPumice
 
 AI ツールや開発環境を並行して使う人のための、Mac の負荷とディスクを見直すメニューバーアプリです。
