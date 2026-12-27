@@ -90,4 +90,4 @@ Time Machine の除外も戻す場合は、手順1の前に「バックアップ
 
 「MahoPumice」の名前とアプリアイコン（`MahoPumice/AppIcon.icon`）は MIT ライセンスの対象外です。改変版を配布する場合は、別の名前とアイコンを使ってください。
 
-Copyright (c) 2026 [Near Future Arts Lab Inc.](https://kinbi.net/)
+Copyright (c) 2026 [Near Future Arts Lab Co., Ltd.](https://kinbi.net/)
