@@ -4,6 +4,8 @@ AI ツールや開発環境を並行して使う人のための、Mac の負荷�
 
 Claude Code・Codex・Grok Build（Cursor）などを同時に使っていて Mac が重くなったとき、どのツールがどれだけメモリを使っているかを調べ、残った CLI やローカルサーバーを確認しながら終了できます。
 
+![メモリ画面。AI ツールごとの使用量と、選んだツールのプロセスの内訳](screenshots/memory.webp)
+
 *A macOS menu bar app that shows which AI tools and dev processes are using your memory and disk. The UI is currently Japanese only.*
 
 > [!WARNING]
@@ -18,6 +20,8 @@ Claude Code・Codex・Grok Build（Cursor）などを同時に使っていて Ma
 - **常駐アプリ・診断ログ**：常駐プロセスの負荷と、メモリ不足による強制終了の記録の確認
 - **バックアップと検索**：`node_modules` などを Time Machine と Spotlight の対象から自動で除外
 - **通知**：高負荷や空き容量の不足が続いたときのお知らせ（初期設定はオフ）
+
+![概要画面。CPU・メモリ・ディスクの使用量と、システムの状態](screenshots/overview.webp)
 
 ## 動作環境
 
