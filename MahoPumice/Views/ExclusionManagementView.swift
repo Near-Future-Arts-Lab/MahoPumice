@@ -152,7 +152,7 @@ private struct ExclusionRulesView: View {
             }
 
             Section("除外の一括解除") {
-                Text("自動除外を止め、このユーザーがアプリで付けた Time Machine と Spotlight の除外を外します。「既存」の Time Machine 除外は残します。ほかのユーザーの管理対象が残っている間は、補助プログラムの登録を維持します。")
+                Text("自動除外を止め、このユーザーがアプリで付けた Time Machine と Spotlight の除外を外します。「既存」の Time Machine 除外は残します。ほかのユーザーの管理対象が残っている間は、補助プログラムの登録を維持します。すべて外し終えると、root 権限が必要な機能はオフに戻ります。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Button(model.isCleaningUp ? "除外を外しています…" : "このアプリが付けた除外をすべて外す…", role: .destructive) {

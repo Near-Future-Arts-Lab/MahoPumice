@@ -14,6 +14,7 @@ struct SystemExclusionListView: View {
     /// 追加用のシートに並べる、まだ追加していないファイルやフォルダ
     @State private var pendingItems: [PendingSystemExclusion] = []
     @State private var isAddSheetPresented = false
+    @State private var isConsentPresented = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -23,11 +24,21 @@ struct SystemExclusionListView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 entryTable
-            } else {
+            } else if model.isPrivilegedFeaturesEnabled {
                 unavailableNotice
+            } else {
+                PrivilegedFeaturesInvitation(
+                    model: model,
+                    icon: "gearshape",
+                    title: "システム設定の除外の管理はオフです",
+                    message: "有効にすると、システム設定で入れた Spotlight と Time Machine の除外を、ここで一覧・追加・削除できます。root 権限で動く補助プログラムを使うため、案内を確認してからオンにします。",
+                    buttonTitle: "システム設定の除外を有効化"
+                ) { isConsentPresented = true }
+                Spacer()
             }
         }
-        .task {
+        // この画面で有効化したときも、補助プログラムが使えるようになった時点で読み込む
+        .task(id: isHelperActive) {
             if !model.isUpdatingSystemExclusions {
                 await model.refreshSystemExclusions()
             }
@@ -41,6 +52,9 @@ struct SystemExclusionListView: View {
         }
         .sheet(isPresented: $isAddSheetPresented) {
             SystemExclusionAddSheet(model: model, items: $pendingItems)
+        }
+        .sheet(isPresented: $isConsentPresented) {
+            PrivilegedFeaturesConsentSheet(model: model)
         }
         .confirmationDialog("\(selectedEntries.count) 件の除外を外しますか？", isPresented: $isConfirmingRemoval) {
             Button("除外を外す", role: .destructive) {
@@ -67,7 +81,7 @@ struct SystemExclusionListView: View {
                 }
                 .pickerStyle(.menu)
                 .fixedSize()
-            } else {
+            } else if model.isPrivilegedFeaturesEnabled {
                 Text(model.spotlightState.summary)
                     .font(.headline)
             }
@@ -75,7 +89,7 @@ struct SystemExclusionListView: View {
             Button("読み直す") {
                 Task { await model.refreshSystemExclusions() }
             }
-            .disabled(model.isUpdatingSystemExclusions)
+            .disabled(!model.isPrivilegedFeaturesEnabled || model.isUpdatingSystemExclusions)
             Button("追加…") { isAddSheetPresented = true }
                 .disabled(!isHelperActive || model.isUpdatingSystemExclusions)
             Button("選んだ除外を外す…") { isConfirmingRemoval = true }

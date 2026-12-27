@@ -91,38 +91,17 @@ private struct PermissionSettingsView: View {
     let model: AppModel
     @State private var isChecking = false
     @State private var lastCheckedAt: Date?
+    @State private var isConsentPresented = false
+    @State private var isConfirmingDisable = false
 
     private static let fullDiskAccessURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
 
     var body: some View {
         Form {
-            Section("Spotlight の除外（補助プログラム）") {
-                LabeledContent("状態", value: model.spotlightState.summary)
-                spotlightGuidance
-                HStack {
-                    Button("状況をチェック") {
-                        Task {
-                            isChecking = true
-                            // 許可がそろった時点で、次の探索を待たずに反映する
-                            await model.syncSpotlight()
-                            isChecking = false
-                            lastCheckedAt = Date()
-                        }
-                    }
-                    .disabled(isChecking)
-                    // 状態が変わらなくても押したことがわかるよう、チェックした時刻を出す
-                    if isChecking {
-                        ProgressView().controlSize(.small)
-                        Text("チェックしています…")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else if let lastCheckedAt {
-                        Text("チェックしました（\(lastCheckedAt.formatted(date: .omitted, time: .standard))）")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+            if model.isPrivilegedFeaturesEnabled {
+                helperStatus
             }
+            privilegedFeatures
 
             if !model.unreadableRoots.isEmpty {
                 Section("除外対象の検索で読み取れなかった場所") {
@@ -139,11 +118,79 @@ private struct PermissionSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .sheet(isPresented: $isConsentPresented) {
+            PrivilegedFeaturesConsentSheet(model: model)
+        }
+        .confirmationDialog("root 権限が必要な機能をオフに戻しますか？", isPresented: $isConfirmingDisable) {
+            Button("オフに戻す", role: .destructive) {
+                Task { await model.disablePrivilegedFeatures() }
+            }
+        } message: {
+            Text("このアプリが付けた Spotlight の除外を外し、補助プログラムの登録を解除します。ほかのユーザーの管理対象が残っている間は、登録を維持します。Time Machine の除外と記録、「システム設定」側の除外は残ります。")
+        }
+    }
+
+    private var privilegedFeatures: some View {
+        Section("root 権限が必要な機能") {
+            LabeledContent("状態", value: model.isPrivilegedFeaturesEnabled ? "オン" : "オフ")
+            Text("Spotlight の除外と、「システム設定」側の除外（Spotlight・Time Machine）の一覧・追加・削除には、root で動く補助プログラムを使います。Time Machine の自動除外は、オフのままでも使えます。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if model.isPrivilegedFeaturesEnabled {
+                Button(model.isCleaningUp ? "オフに戻しています…" : "オフに戻す…") { isConfirmingDisable = true }
+                    .disabled(!model.canCleanUp)
+            } else {
+                Button("案内を読んでオンにする…") { isConsentPresented = true }
+            }
+            if model.keepsHelperRegistration {
+                Text("ほかのユーザーの管理対象が残っているか、残っていないことを確認できなかったため、補助プログラムの登録は維持しています。登録はシステム設定の「ログイン項目と機能拡張」で確認できます。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if let error = model.privilegedFeaturesError {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+            }
+        }
+    }
+
+    private var helperStatus: some View {
+        Section("Spotlight の除外（補助プログラム）") {
+            LabeledContent("状態", value: model.spotlightState.summary)
+            spotlightGuidance
+            HStack {
+                Button("状況をチェック") {
+                    Task {
+                        isChecking = true
+                        // 許可がそろった時点で、次の探索を待たずに反映する
+                        await model.syncSpotlight()
+                        isChecking = false
+                        lastCheckedAt = Date()
+                    }
+                }
+                .disabled(isChecking)
+                // 状態が変わらなくても押したことがわかるよう、チェックした時刻を出す
+                if isChecking {
+                    ProgressView().controlSize(.small)
+                    Text("チェックしています…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if let lastCheckedAt {
+                    Text("チェックしました（\(lastCheckedAt.formatted(date: .omitted, time: .standard))）")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 
     @ViewBuilder
     private var spotlightGuidance: some View {
         switch model.spotlightState {
+        case .off:
+            EmptyView()
         case .notRegistered:
             Text("node_modules を Spotlight から外すには、root で動く補助プログラムを登録します。登録すると、システム設定の「ログイン項目」で許可を求められます。")
                 .font(.caption)

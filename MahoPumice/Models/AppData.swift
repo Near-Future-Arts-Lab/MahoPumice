@@ -30,6 +30,8 @@ struct AppData: Codable, Equatable, Sendable {
     var isPaused: Bool
     /// 登録が失われても、管理中の Spotlight 除外を解除するまでは後始末を完了扱いにしない。
     var hasManagedSpotlightExclusions: Bool?
+    /// root の補助プログラムを使う機能のオン/オフ。nil は、この項目がなかった版の state.json で引き継ぎの判定前
+    var privilegedFeaturesEnabled: Bool?
 
     static func initial(homeDirectory: String) -> AppData {
         AppData(
@@ -38,12 +40,15 @@ struct AppData: Codable, Equatable, Sendable {
             ignored: [],
             lastScanAt: nil,
             lastScanNewCount: 0,
-            isPaused: false
+            isPaused: false,
+            privilegedFeaturesEnabled: false
         )
     }
 }
 
 enum SpotlightState: Equatable, Sendable {
+    /// 利用者が root 権限の必要な機能をオンにしていない（正常な状態）
+    case off
     /// 補助プログラムがまだ登録されていない
     case notRegistered
     /// システム設定の「ログイン項目」で許可待ち
@@ -55,7 +60,7 @@ enum SpotlightState: Equatable, Sendable {
 
     var syncFailure: String? {
         switch self {
-        case .active: nil
+        case .off, .active: nil
         case .failed(let message): "Spotlight: \(message)"
         default: summary
         }
@@ -63,6 +68,7 @@ enum SpotlightState: Equatable, Sendable {
 
     var summary: String {
         switch self {
+        case .off: "Spotlight: オフ"
         case .notRegistered: "Spotlight: 未設定"
         case .requiresApproval: "Spotlight: 許可待ち"
         case .needsFullDiskAccess: "Spotlight: フルディスクアクセスが必要"

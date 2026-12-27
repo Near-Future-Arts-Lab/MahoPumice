@@ -17,6 +17,7 @@ struct UpdateExclusionsButton: View {
 struct ExclusionListView: View {
     let model: AppModel
     let filterText: String
+    @State private var isConsentPresented = false
     @State private var sortOrder = [KeyPathComparator(\ExclusionRecord.excludedAt, order: .reverse)]
 
     var body: some View {
@@ -34,13 +35,27 @@ struct ExclusionListView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Text("Time Machine のバックアップから除外したフォルダです。Spotlight の除外を設定すると、名前が「.」で始まらないフォルダを検索からも除外します。")
+            Text(model.isPrivilegedFeaturesEnabled
+                 ? "Time Machine のバックアップから除外したフォルダです。Spotlight の除外を設定すると、名前が「.」で始まらないフォルダを検索からも除外します。"
+                 : "Time Machine のバックアップから除外したフォルダです。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            if !model.isPrivilegedFeaturesEnabled {
+                PrivilegedFeaturesInvitation(
+                    model: model,
+                    icon: "magnifyingglass",
+                    title: "Spotlight の除外はオフです",
+                    message: "有効にすると、node_modules などのフォルダを Spotlight の検索からも除外できます。root 権限で動く補助プログラムを使うため、案内を確認してからオンにします。",
+                    buttonTitle: "Spotlight の除外を有効化"
+                ) { isConsentPresented = true }
+            }
             recordTable(records)
             if !ignored.isEmpty {
                 ignoredSection(ignored)
             }
+        }
+        .sheet(isPresented: $isConsentPresented) {
+            PrivilegedFeaturesConsentSheet(model: model)
         }
     }
 
@@ -85,8 +100,9 @@ struct ExclusionListView: View {
             }
             .width(80)
             TableColumn("Spotlight") { record in
-                Text(record.isSpotlightTarget ? "除外対象" : "対象外")
-                    .foregroundStyle(record.isSpotlightTarget ? .primary : .secondary)
+                let isTarget = record.isSpotlightTarget && model.isPrivilegedFeaturesEnabled
+                Text(isTarget ? "除外対象" : record.isSpotlightTarget ? "オフ" : "対象外")
+                    .foregroundStyle(isTarget ? .primary : .secondary)
                     .help(record.isSpotlightTarget ? model.spotlightState.summary : "名前が . で始まるフォルダは、もともと Spotlight に登録されません")
             }
             .width(64)

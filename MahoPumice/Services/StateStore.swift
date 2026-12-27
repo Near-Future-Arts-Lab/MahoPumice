@@ -45,7 +45,10 @@ struct StateStore {
             let broken = fileURL.deletingPathExtension().appendingPathExtension("broken-\(Int(Date().timeIntervalSince1970)).json")
             try? FileManager.default.moveItem(at: fileURL, to: broken)
             Self.logger.error("state.json を読めなかったため \(broken.lastPathComponent, privacy: .public) に退避しました: \(error.localizedDescription, privacy: .public)")
-            return .initial(homeDirectory: homeDirectory)
+            // 新規の環境とは区別し、補助プログラムが登録済みなら除外の管理を続けられるようにする
+            var data = AppData.initial(homeDirectory: homeDirectory)
+            data.privilegedFeaturesEnabled = nil
+            return data
         }
     }
 

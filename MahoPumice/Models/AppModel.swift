@@ -22,7 +22,11 @@ final class AppModel {
     private(set) var unreadableRoots: [String] = []
     /// 直近の操作で起きたエラー（画面に出す）
     private(set) var errors: [String] = []
-    private(set) var spotlightState: SpotlightState = .notRegistered
+    private(set) var spotlightState: SpotlightState = .off
+    /// root 権限が必要な機能をオフに戻せなかった理由
+    private(set) var privilegedFeaturesError: String?
+    /// 直前にオフに戻したとき、ほかのユーザーのために補助プログラムの登録を残したか
+    private(set) var keepsHelperRegistration = false
     private(set) var loginItemError: String?
     private(set) var isLoginItemEnabled = false
     private(set) var processLoad: ProcessLoadState = .measuring
@@ -52,6 +56,12 @@ final class AppModel {
         self.backup = backup
         data = store.load()
         isLoginItemEnabled = SMAppService.mainApp.status == .enabled
+        if data.privilegedFeaturesEnabled == nil {
+            // オン/オフの項目がない版からの更新。登録が失われていても、管理中の除外が残っていれば後始末できるようオンにする
+            data.privilegedFeaturesEnabled = spotlight.isRegistered || data.hasManagedSpotlightExclusions == true
+            persist()
+        }
+        if isPrivilegedFeaturesEnabled { spotlightState = .notRegistered }
     }
 
     // MARK: - 起動と定期実行
@@ -213,20 +223,15 @@ final class AppModel {
         guard persist() else { return }
 
         // 権限が戻ってから再試行できるよう、Spotlight を解除できるまでは記録も印も残す。
-        let paths = data.records.filter(\.isSpotlightTarget).map(\.path)
-        let result = await spotlight.sync(paths: [], releasingLegacyPaths: paths)
-        spotlightState = result.state
-        switch result.state {
-        case .active(managedCount: 0):
-            break
-        case .notRegistered where data.hasManagedSpotlightExclusions != true:
-            break
-        default:
-            let reason = result.state.syncFailure ?? "Spotlight の除外が残っています"
-            errors = ["\(reason)。権限と登録を確認してから、もう一度「すべて外す」を実行してください。"]
-            return
+        var canUnregisterHelper = false
+        if isPrivilegedFeaturesEnabled {
+            do {
+                canUnregisterHelper = try await releaseSpotlightExclusions(allowingUnapproved: false)
+            } catch {
+                errors = ["\(error.localizedDescription)。権限と登録を確認してから、もう一度「すべて外す」を実行してください。"]
+                return
+            }
         }
-        data.hasManagedSpotlightExclusions = false
         var remaining: [ExclusionRecord] = []
         for record in data.records where record.kind != .existing {
             do {
@@ -237,12 +242,11 @@ final class AppModel {
             }
         }
         data.records = remaining
-        guard persist(), remaining.isEmpty, result.canUnregisterHelper else { return }
+        guard persist(), remaining.isEmpty, isPrivilegedFeaturesEnabled else { return }
         do {
-            try await spotlight.unregister()
-            await refreshSpotlightState()
+            try await turnOffPrivilegedFeatures(unregisteringHelper: canUnregisterHelper)
         } catch {
-            errors.append("補助プログラムの登録解除: \(error.localizedDescription)")
+            errors.append(error.localizedDescription)
         }
     }
 
@@ -350,18 +354,94 @@ final class AppModel {
         isLoginItemEnabled = SMAppService.mainApp.status == .enabled
     }
 
+    // MARK: - root 権限が必要な機能
+
+    var isPrivilegedFeaturesEnabled: Bool { data.privilegedFeaturesEnabled == true }
+
+    /// 案内を読んで同意を得てから呼ぶ
+    func enablePrivilegedFeatures() async {
+        guard !isPrivilegedFeaturesEnabled, !isCleaningUp else { return }
+        privilegedFeaturesError = nil
+        keepsHelperRegistration = false
+        data.privilegedFeaturesEnabled = true
+        guard persist() else {
+            data.privilegedFeaturesEnabled = false
+            privilegedFeaturesError = errors.last
+            return
+        }
+        await registerHelper()
+    }
+
+    /// アプリが付けた Spotlight の除外と補助プログラムの登録を外す。外せなければオンのまま理由を残す
+    func disablePrivilegedFeatures() async {
+        guard isPrivilegedFeaturesEnabled, canCleanUp else { return }
+        isCleaningUp = true
+        defer { isCleaningUp = false }
+        privilegedFeaturesError = nil
+        do {
+            let canUnregisterHelper = try await releaseSpotlightExclusions(allowingUnapproved: true)
+            // 登録解除の途中で終了しても、外し終えた除外が残っている扱いにならないよう先に保存する
+            guard persist() else { throw HelperClientError.helperFailed("設定を保存できませんでした") }
+            try await turnOffPrivilegedFeatures(unregisteringHelper: canUnregisterHelper)
+        } catch {
+            privilegedFeaturesError = "オフに戻せませんでした。\(error.localizedDescription)"
+        }
+    }
+
+    /// このユーザーの Spotlight の除外をすべて外し、補助プログラムの登録を解除してよいかを返す。
+    /// allowingUnapproved: 許可がなくても、管理中の除外の記録がなければ外すものはないとみなす
+    private func releaseSpotlightExclusions(allowingUnapproved: Bool) async throws -> Bool {
+        let paths = data.records.filter(\.isSpotlightTarget).map(\.path)
+        let result = await spotlight.sync(paths: [], releasingLegacyPaths: paths)
+        spotlightState = result.state
+        let hasManaged = data.hasManagedSpotlightExclusions == true
+        switch result.state {
+        case .active(managedCount: 0):
+            break
+        case .notRegistered where !hasManaged:
+            break
+        case .requiresApproval where allowingUnapproved && !hasManaged,
+             .needsFullDiskAccess where allowingUnapproved && !hasManaged:
+            break
+        default:
+            throw HelperClientError.helperFailed(result.state.syncFailure ?? "Spotlight の除外が残っています")
+        }
+        data.hasManagedSpotlightExclusions = false
+        return result.canUnregisterHelper
+    }
+
+    private func turnOffPrivilegedFeatures(unregisteringHelper: Bool) async throws {
+        if unregisteringHelper {
+            do {
+                try await spotlight.unregister()
+            } catch {
+                throw HelperClientError.helperFailed("補助プログラムの登録解除: \(error.localizedDescription)")
+            }
+        }
+        data.privilegedFeaturesEnabled = false
+        guard persist() else {
+            data.privilegedFeaturesEnabled = true
+            await refreshSpotlightState()
+            throw HelperClientError.helperFailed("設定を保存できませんでした")
+        }
+        privilegedFeaturesError = nil
+        keepsHelperRegistration = !unregisteringHelper && spotlight.isRegistered
+        spotlightState = .off
+        systemExclusions = []
+    }
+
     // MARK: - Spotlight
 
     var spotlightNeedsAttention: Bool {
         switch spotlightState {
-        case .active: false
+        case .off, .active: false
         case .notRegistered: data.hasManagedSpotlightExclusions == true
         case .requiresApproval, .needsFullDiskAccess, .failed: true
         }
     }
 
     func registerHelper() async {
-        guard !isCleaningUp else { return }
+        guard isPrivilegedFeaturesEnabled, !isCleaningUp else { return }
         do {
             try spotlight.register()
             errors = []
@@ -376,12 +456,18 @@ final class AppModel {
     }
 
     func refreshSpotlightState() async {
-        spotlightState = await spotlight.currentState()
+        guard isPrivilegedFeaturesEnabled else {
+            spotlightState = .off
+            return
+        }
+        let state = await spotlight.currentState()
+        // 確認を待つ間にオフに戻されていたら、その結果は使わない
+        spotlightState = isPrivilegedFeaturesEnabled ? state : .off
     }
 
     /// 補助プログラムが使える状態なら、Spotlight の除外を記録にそろえる。使えなければ状態だけ更新する
     func syncSpotlight(releasingLegacyPaths: [String] = []) async {
-        guard !isCleaningUp else { return }
+        guard isPrivilegedFeaturesEnabled, !isCleaningUp else { return }
         pendingSyncs += 1
         defer { pendingSyncs -= 1 }
         let paths = data.records.filter(\.isSpotlightTarget).map(\.path)
@@ -404,7 +490,7 @@ final class AppModel {
 
     /// 選んだ除外を外す。外すと Spotlight の検索と Time Machine のバックアップの対象に戻る
     func removeSystemExclusions(_ entries: [SystemExclusionEntry]) async {
-        guard !isCleaningUp else { return }
+        guard isPrivilegedFeaturesEnabled, !isCleaningUp else { return }
         isUpdatingSystemExclusions = true
         defer { isUpdatingSystemExclusions = false }
 
@@ -436,7 +522,7 @@ final class AppModel {
 
     /// システム設定から入れたのと同じ除外として追加する（フォルダだけを Spotlight に渡すのは呼び出し側で行う）
     func addSystemExclusions(spotlightPaths: [String], timeMachinePaths: [String]) async {
-        guard !isCleaningUp else { return }
+        guard isPrivilegedFeaturesEnabled, !isCleaningUp else { return }
         isUpdatingSystemExclusions = true
         defer { isUpdatingSystemExclusions = false }
 

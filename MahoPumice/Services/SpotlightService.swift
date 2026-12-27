@@ -34,6 +34,8 @@ private final class ResumeOnce<Value: Sendable>: Sendable {
 
 @MainActor
 protocol SpotlightServicing {
+    /// 許可待ちも含め、補助プログラムが登録されているか（補助プログラムは呼ばない）
+    var isRegistered: Bool { get }
     func register() throws
     func unregister() async throws
     func currentState() async -> SpotlightState
@@ -48,6 +50,13 @@ protocol SpotlightServicing {
 /// root の補助プログラムとのやりとりと、その登録状態の管理
 struct SpotlightService: SpotlightServicing {
     private var daemon: SMAppService { SMAppService.daemon(plistName: HelperConstants.launchDaemonPlistName) }
+
+    var isRegistered: Bool {
+        switch daemon.status {
+        case .enabled, .requiresApproval: true
+        default: false
+        }
+    }
 
     func register() throws {
         try daemon.register()
