@@ -11,3 +11,5 @@ MahoPumice.xcodeproj/
 _docs/
 # AIツールの会話ログ（コミットしない）
 .sakana/
+# アイコンの元データ（コミットしない）
+_design/
