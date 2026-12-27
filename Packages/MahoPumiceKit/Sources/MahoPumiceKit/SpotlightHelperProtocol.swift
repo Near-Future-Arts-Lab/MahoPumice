@@ -1,7 +1,7 @@
 import Foundation
 
 public enum HelperConstants {
-    public static let appBundleIdentifier = "com.dtsuka.MahoPumice"
+    public static let appBundleIdentifier = "net.kinbi.MahoPumice"
     public static let machServiceName = appBundleIdentifier + ".Helper"
     public static let launchDaemonPlistName = machServiceName + ".plist"
 }

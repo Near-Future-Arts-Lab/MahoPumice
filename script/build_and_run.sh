@@ -23,7 +23,7 @@ case "$mode" in
     --logs|--telemetry)
         open -n "$app"
         predicate="process == \"$app_name\""
-        if [[ "$mode" == --telemetry ]]; then predicate='subsystem == "com.dtsuka.MahoPumice"'; fi
+        if [[ "$mode" == --telemetry ]]; then predicate='subsystem == "net.kinbi.MahoPumice"'; fi
         /usr/bin/log stream --info --style compact --predicate "$predicate"
         ;;
     --verify)

@@ -1,6 +1,6 @@
 name: MahoPumice
 options:
-  bundleIdPrefix: com.dtsuka
+  bundleIdPrefix: net.kinbi
   deploymentTarget:
     macOS: "15.0"
   createIntermediateGroups: true
@@ -31,7 +31,7 @@ targets:
     sources:
       - path: MahoPumice
       # SMAppService.daemon が読む launchd の設定は Contents/Library/LaunchDaemons に置く
-      - path: LaunchDaemons/com.dtsuka.MahoPumice.Helper.plist
+      - path: LaunchDaemons/net.kinbi.MahoPumice.Helper.plist
         buildPhase:
           copyFiles:
             destination: wrapper
@@ -51,7 +51,7 @@ targets:
         LSApplicationCategoryType: public.app-category.utilities
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.dtsuka.MahoPumice
+        PRODUCT_BUNDLE_IDENTIFIER: net.kinbi.MahoPumice
         PRODUCT_NAME: *appName
 
   # 起動時の自動探索や補助プログラムの登録を行わず、モデルだけをテストする。
@@ -66,7 +66,7 @@ targets:
       - package: MahoPumiceKit
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.dtsuka.MahoPumiceTests
+        PRODUCT_BUNDLE_IDENTIFIER: net.kinbi.MahoPumiceTests
         GENERATE_INFOPLIST_FILE: YES
 
   MahoPumiceHelper:
@@ -79,7 +79,7 @@ targets:
       - package: MahoPumiceKit
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.dtsuka.MahoPumice.Helper
+        PRODUCT_BUNDLE_IDENTIFIER: net.kinbi.MahoPumice.Helper
         PRODUCT_NAME: *helperName
         # 署名の識別子をバンドルIDにするため、Info.plist を実行ファイルに埋め込む
         GENERATE_INFOPLIST_FILE: YES

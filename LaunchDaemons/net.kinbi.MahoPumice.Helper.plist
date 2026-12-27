@@ -3,17 +3,17 @@
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>com.dtsuka.MahoPumice.Helper</string>
+	<string>net.kinbi.MahoPumice.Helper</string>
 	<key>BundleProgram</key>
 	<string>Contents/MacOS/MahoPumiceHelper</string>
 	<key>MachServices</key>
 	<dict>
-		<key>com.dtsuka.MahoPumice.Helper</key>
+		<key>net.kinbi.MahoPumice.Helper</key>
 		<true/>
 	</dict>
 	<key>AssociatedBundleIdentifiers</key>
 	<array>
-		<string>com.dtsuka.MahoPumice</string>
+		<string>net.kinbi.MahoPumice</string>
 	</array>
 </dict>
 </plist>
