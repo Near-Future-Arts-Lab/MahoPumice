@@ -9,3 +9,5 @@ DerivedData/
 MahoPumice.xcodeproj/
 # 個人用の検討メモ（コミットしない）
 _docs/
+# AIツールの会話ログ（コミットしない）
+.sakana/
